@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -7,7 +6,8 @@ import 'package:flutter/widgets.dart';
 /// Composes the two printed sides of a sheet into the textures the sheet
 /// samples: each side gets a faint, mirrored show-through of the other side
 /// (ink seen through thin paper), baked once so the material stays a plain
-/// physically based one.
+/// physically based one. Transparent pixels of a side (rounded corners)
+/// stay transparent.
 ///
 /// Returns `(front, back)`; the caller owns the returned images.
 (ui.Image, ui.Image) composeSheetSides(
@@ -21,159 +21,98 @@ import 'package:flutter/widgets.dart';
     final canvas = Canvas(recorder);
     final dst = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
     final paint = Paint()..filterQuality = FilterQuality.medium;
-    canvas.drawImageRect(
-      side,
-      Rect.fromLTWH(0, 0, side.width.toDouble(), side.height.toDouble()),
-      dst,
-      paint,
-    );
+    canvas.drawImageRect(side, _bounds(side), dst, paint);
     if (showThrough > 0) {
       canvas.save();
       canvas.translate(w.toDouble(), 0);
       canvas.scale(-1, 1);
-      canvas.saveLayer(dst, Paint()..blendMode = BlendMode.multiply);
-      canvas.drawImageRect(
-        through,
-        Rect.fromLTWH(
-          0,
-          0,
-          through.width.toDouble(),
-          through.height.toDouble(),
-        ),
-        dst,
-        paint,
-      );
-      // Fade the multiply toward white: mix(1, ink, showThrough).
+      // Modulate multiplies colour and alpha, so the side keeps its shape.
+      canvas.saveLayer(dst, Paint()..blendMode = BlendMode.modulate);
+      canvas.drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+      canvas.drawImageRect(through, _bounds(through), dst, paint);
+      // Fade the ink toward white: mix(1, ink, showThrough).
       canvas.drawRect(
         dst,
-        Paint()
-          ..color = Color.fromRGBO(255, 255, 255, 1 - showThrough)
-          ..blendMode = BlendMode.srcOver,
+        Paint()..color = Color.fromRGBO(255, 255, 255, 1 - showThrough),
       );
       canvas.restore();
       canvas.restore();
     }
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(w, h);
-    picture.dispose();
-    return image;
+    return _finish(recorder, w, h);
   }
 
   return (bake(front, back), bake(back, front));
 }
 
-/// A blank sheet side, used for the back of an odd last page.
-ui.Image blankSide(int width, int height, Color color) {
+/// A blank sheet side of [color] with corners rounded by [radius] (in
+/// pixels of the image).
+ui.Image paperSide(
+  int width,
+  int height,
+  Color color, {
+  BorderRadius radius = BorderRadius.zero,
+}) {
   final recorder = ui.PictureRecorder();
-  Canvas(recorder).drawColor(color, BlendMode.src);
+  final canvas = Canvas(recorder);
+  final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+  canvas.drawRRect(radius.toRRect(rect), Paint()..color = color);
+  return _finish(recorder, width, height);
+}
+
+/// [image] with its corners cut to [radius] (in pixels of the image).
+ui.Image roundCorners(ui.Image image, BorderRadius radius) {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final rect = _bounds(image);
+  canvas.clipRRect(radius.toRRect(rect));
+  canvas.drawImage(image, Offset.zero, Paint());
+  return _finish(recorder, image.width, image.height);
+}
+
+/// [radius] seen from the other side of the sheet (left and right swap).
+BorderRadius mirrorRadius(BorderRadius radius) => BorderRadius.only(
+  topLeft: radius.topRight,
+  topRight: radius.topLeft,
+  bottomLeft: radius.bottomRight,
+  bottomRight: radius.bottomLeft,
+);
+
+Rect _bounds(ui.Image image) =>
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+
+ui.Image _finish(ui.PictureRecorder recorder, int width, int height) {
   final picture = recorder.endRecording();
   final image = picture.toImageSync(width, height);
   picture.dispose();
   return image;
 }
 
-/// Lays out [pages] at [logicalSize] inside the live tree (so they inherit
-/// [Directionality], [MediaQuery], theme and fonts), paints them under
-/// [cover], and captures each with [RenderRepaintBoundary.toImage] once
-/// painted.
-///
-/// The pages must paint to be captured, which is why they sit under an
-/// opaque cover instead of inside an `Offstage` or a zero `Opacity` (both
-/// skip painting). Approach after `book_page_flip`'s widget rasterizer (MIT).
-class PageRasterizer extends StatefulWidget {
-  const PageRasterizer({
-    super.key,
-    required this.pages,
-    required this.logicalSize,
-    required this.pixelRatio,
-    required this.onCaptured,
-    this.onError,
-    this.cover = const SizedBox.expand(),
-  });
+/// A [RepaintBoundary] that reports each time it paints, so the book knows
+/// the page's snapshot may be stale.
+class SnapshotBoundary extends SingleChildRenderObjectWidget {
+  const SnapshotBoundary({super.key, required this.onPaint, super.child});
 
-  final List<Widget> pages;
-  final Size logicalSize;
-  final double pixelRatio;
-
-  /// Receives the images in page order; the receiver owns them.
-  final ValueChanged<List<ui.Image>> onCaptured;
-  final void Function(Object error, StackTrace stack)? onError;
-  final Widget cover;
+  final VoidCallback onPaint;
 
   @override
-  State<PageRasterizer> createState() => _PageRasterizerState();
+  RenderSnapshotBoundary createRenderObject(BuildContext context) =>
+      RenderSnapshotBoundary(onPaint);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderSnapshotBoundary renderObject,
+  ) => renderObject.onPaint = onPaint;
 }
 
-class _PageRasterizerState extends State<PageRasterizer> {
-  late final List<GlobalKey> _keys = List.generate(
-    widget.pages.length,
-    (_) => GlobalKey(),
-  );
-  bool _done = false;
+class RenderSnapshotBoundary extends RenderRepaintBoundary {
+  RenderSnapshotBoundary(this.onPaint);
+
+  VoidCallback onPaint;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
-  }
-
-  Future<void> _capture([int attempt = 0]) async {
-    if (_done || !mounted) return;
-    final boundaries = <RenderRepaintBoundary>[];
-    for (final key in _keys) {
-      final object = key.currentContext?.findRenderObject();
-      if (object is! RenderRepaintBoundary) {
-        if (attempt < 10) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _capture(attempt + 1),
-          );
-          WidgetsBinding.instance.scheduleFrame();
-        }
-        return;
-      }
-      boundaries.add(object);
-    }
-    final images = <ui.Image>[];
-    try {
-      for (final boundary in boundaries) {
-        images.add(await boundary.toImage(pixelRatio: widget.pixelRatio));
-      }
-    } catch (error, stack) {
-      for (final image in images) {
-        image.dispose();
-      }
-      if (widget.onError != null) {
-        widget.onError!(error, stack);
-        return;
-      }
-      rethrow;
-    }
-    if (!mounted) {
-      for (final image in images) {
-        image.dispose();
-      }
-      return;
-    }
-    _done = true;
-    widget.onCaptured(images);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = widget.logicalSize;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (var i = 0; i < widget.pages.length; i++)
-          Positioned(
-            left: 0,
-            top: 0,
-            width: size.width,
-            height: size.height,
-            child: RepaintBoundary(key: _keys[i], child: widget.pages[i]),
-          ),
-        widget.cover,
-      ],
-    );
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    onPaint();
   }
 }

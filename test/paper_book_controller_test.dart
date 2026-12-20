@@ -265,10 +265,10 @@ void main() {
       expect(PaperBook.sheetCountFor(7, PaperBookLayout.single), 7);
       expect(PaperBook.sheetCountFor(7, PaperBookLayout.spread), 4);
       final c = single(page: 2);
-      expect(c.offsetX, -0.5);
+      expect(c.offsetX, 0);
       c.turn(1);
       settle(c);
-      expect(c.offsetX, -0.5);
+      expect(c.offsetX, 0);
     });
 
     test('taps turn forward on the right, back on the left third', () {
@@ -333,20 +333,266 @@ void main() {
   });
 
   group('BookCamera', () {
-    test('maps the view centre to the spine and edges to the view extent', () {
-      final cam = BookCamera(const Size(800, 400));
-      expect(cam.toBook(const Offset(400, 200)), Offset.zero);
-      final top = cam.toBook(const Offset(400, 0));
-      expect(top.dy, closeTo(cam.viewHeight / 2, 1e-9));
-      expect(cam.pixelsPerUnit, closeTo(400 / cam.viewHeight, 1e-9));
-      expect(cam.toBook(const Offset(400, 200), offsetX: 0.5).dx, -0.5);
+    const view = Size(400, 800);
+    final rect = BookCamera.defaultPageRect(
+      view,
+      PaperBookLayout.single,
+      kPageAspect,
+    );
+    final cam = BookCamera(view, rect, layout: PaperBookLayout.single);
+
+    test('the default page rect is centred, keeps the aspect and fits', () {
+      expect(rect.center, view.center(Offset.zero));
+      expect(rect.height / rect.width, closeTo(kPageAspect, 1e-9));
+      expect(rect.height, lessThanOrEqualTo(0.86 * view.height + 1e-9));
+      expect(rect.width * 1.12, lessThanOrEqualTo(view.width + 1e-9));
+      final spread = BookCamera.defaultPageRect(
+        const Size(1200, 800),
+        PaperBookLayout.spread,
+        kPageAspect,
+      );
+      expect(spread.height / (spread.width / 2), closeTo(kPageAspect, 1e-9));
     });
 
-    test('keeps the sheet within the fill fraction of the height', () {
-      final wide = BookCamera(const Size(2000, 600));
-      expect(kPageAspect / wide.viewHeight, closeTo(0.8, 1e-9));
-      final tall = BookCamera(const Size(400, 800));
-      expect(tall.viewHeight * 0.5, greaterThanOrEqualTo(2.3 - 1e-9));
+    test('page size and aspect follow the page rect', () {
+      final r = const Rect.fromLTWH(20, 40, 300, 600);
+      final single = BookCamera(view, r, layout: PaperBookLayout.single);
+      expect(single.pageSize, const Size(300, 600));
+      expect(single.pageAspect, 2);
+      final spread = BookCamera(view, r, layout: PaperBookLayout.spread);
+      expect(spread.pageSize, const Size(150, 600));
+      expect(spread.pageAspect, 4);
+      expect(spread.spine, r.center);
+      expect(single.spine, r.centerLeft);
+    });
+
+    test('toBook puts the spine at the origin with y up', () {
+      expect(cam.toBook(rect.centerLeft), Offset.zero);
+      final corner = cam.toBook(rect.topRight);
+      expect(corner.dx, closeTo(1, 1e-9));
+      expect(corner.dy, closeTo(kHalfPageHeight, 1e-9));
+      expect(cam.toBook(rect.centerLeft, offsetX: 0.5).dx, -0.5);
+    });
+
+    test('project maps a flat page back onto the page rect', () {
+      final page = Rect.fromLTRB(0, -kHalfPageHeight, 1, kHalfPageHeight);
+      final r = cam.project(page);
+      expect(r.left, closeTo(rect.left, 1e-6));
+      expect(r.top, closeTo(rect.top, 1e-6));
+      expect(r.right, closeTo(rect.right, 1e-6));
+      expect(r.bottom, closeTo(rect.bottom, 1e-6));
+      // Raised towards the camera it looks larger, around the view centre.
+      final raised = cam.project(page, z: 0.1);
+      expect(raised.width, greaterThan(r.width));
+      // Shifting the book moves it by whole page widths.
+      expect(cam.project(page, offsetX: 1).left, closeTo(rect.right, 1e-6));
+    });
+  });
+
+  group('forward gate', () {
+    late int blocked;
+    var allowed = false;
+    PaperBookController gated({
+      int sheets = 4,
+      int page = 1,
+      PaperBookLayout layout = PaperBookLayout.spread,
+    }) {
+      blocked = 0;
+      allowed = false;
+      return PaperBookController(
+        sheetCount: sheets,
+        initialPage: page,
+        layout: layout,
+        canTurnForward: () => allowed,
+        onForwardBlocked: () => blocked++,
+      );
+    }
+
+    test('a refused drag lifts at most 22% and falls back', () {
+      final c = gated();
+      drag(c, -_ppu * 1.4 * 0.8, frames: 60, release: false);
+      settle(c, seconds: 1);
+      expect(
+        c.sheets[1].progress,
+        closeTo(PaperBookController.lockedMaxProgress, 0.005),
+      );
+      c.pointerUp(1);
+      expect(c.page, 1);
+      expect(blocked, 1);
+      settle(c);
+      expect(c.sheets[1].progress, 0);
+    });
+
+    test('a refused flick never commits but reports the refusal', () {
+      final c = gated();
+      drag(c, -_ppu * 1.4 * 0.15, frames: 4);
+      expect(c.page, 1);
+      expect(blocked, 1);
+    });
+
+    test('a tiny slow drag is not reported', () {
+      final c = gated();
+      drag(c, -_ppu * 1.4 * 0.02, frames: 10);
+      expect(c.page, 1);
+      expect(blocked, 0);
+    });
+
+    test('a refused tap nudges the sheet and reports once', () {
+      final c = gated();
+      c.pointerDown(1, Offset.zero, const Offset(0.5, 0));
+      c.pointerUp(1);
+      expect(blocked, 1);
+      var peak = 0.0;
+      for (var i = 0; i < 60; i++) {
+        c.tick(1 / 60);
+        peak = math.max(peak, c.sheets[1].progress);
+      }
+      expect(peak, greaterThan(0.05));
+      expect(peak, lessThanOrEqualTo(PaperBookController.lockedMaxProgress));
+      settle(c);
+      expect(c.page, 1);
+      expect(c.sheets[1].progress, 0);
+    });
+
+    test('a refused hold reports once and turns nothing', () {
+      final c = gated(sheets: 6);
+      c.pointerDown(1, Offset.zero, const Offset(0.5, 0));
+      settle(c, seconds: 1.5);
+      c.pointerUp(1);
+      settle(c);
+      expect(blocked, 1);
+      expect(c.page, 1);
+    });
+
+    test('turning back, and turning from code, are never gated', () {
+      final c = gated(page: 2);
+      c.pointerDown(1, Offset.zero, const Offset(-0.5, 0));
+      c.pointerUp(1);
+      expect(c.page, 1);
+      expect(c.turn(1), isTrue);
+      expect(c.animateTo(3), isTrue);
+      expect(c.page, 3);
+      expect(blocked, 0);
+    });
+
+    test('the gate is asked at the start of each gesture', () {
+      final c = gated(layout: PaperBookLayout.single);
+      allowed = true;
+      expect(
+        c.pointerDown(1, const Offset(300, 300), const Offset(0.8, 0)),
+        isTrue,
+      );
+      c.pointerUp(1);
+      expect(c.page, 2);
+      allowed = false;
+      c.pointerDown(1, const Offset(300, 300), const Offset(0.8, 0));
+      c.pointerUp(1);
+      expect(c.page, 2);
+      expect(blocked, 1);
+    });
+  });
+
+  group('animateTo', () {
+    test('jumps several sheets with one visible turn, both ways', () {
+      final c = PaperBookController(sheetCount: 6);
+      expect(c.animateTo(4), isTrue);
+      expect(c.page, 4);
+      // Only the sheet leaving the view animates; the rest are already over.
+      expect(c.sheets.map((s) => s.progress).skip(1).take(3), [1, 1, 1]);
+      expect(c.sheets[0].progress, lessThan(1));
+      settle(c);
+      expect(c.sheets.map((s) => s.progress), [1, 1, 1, 1, 0, 0]);
+      expect(c.animateTo(4), isFalse);
+      expect(c.animateTo(1), isTrue);
+      settle(c);
+      expect(c.page, 1);
+      expect(c.sheets.map((s) => s.progress), [1, 0, 0, 0, 0, 0]);
+    });
+
+    test('clamps to the last page and waits for the reader', () {
+      final c = PaperBookController(
+        sheetCount: 3,
+        layout: PaperBookLayout.single,
+      );
+      expect(c.animateTo(99), isTrue);
+      expect(c.page, c.maxPage);
+      settle(c);
+      c.pointerDown(1, const Offset(300, 300), const Offset(0.1, 0));
+      expect(c.animateTo(0), isFalse);
+    });
+  });
+
+  group('live page support', () {
+    test('contains covers the page area with a small margin', () {
+      final spread = PaperBookController(sheetCount: 3, initialPage: 1);
+      expect(spread.contains(const Offset(0.5, 0)), isTrue);
+      expect(spread.contains(const Offset(-0.9, 0.5)), isTrue);
+      expect(spread.contains(const Offset(1.2, 0)), isFalse);
+      expect(spread.contains(Offset(0.5, spread.halfHeight + 0.1)), isFalse);
+      final single = PaperBookController(
+        sheetCount: 3,
+        layout: PaperBookLayout.single,
+      );
+      expect(single.contains(const Offset(-0.03, 0)), isTrue);
+      expect(single.contains(const Offset(-0.3, 0)), isFalse);
+    });
+
+    test('the page aspect sets the page height', () {
+      final c = PaperBookController(sheetCount: 3, pageAspect: 2.12);
+      expect(c.halfHeight, 1.06);
+      expect(c.contains(const Offset(0.5, 1.0)), isTrue);
+      c.pageAspect = 1;
+      expect(c.contains(const Offset(0.5, 1.0)), isFalse);
+    });
+
+    test('restLift 0 lays resting sheets perfectly flat', () {
+      expect(sheetPose(SheetState(0), 1, 4, restLift: 0).curl.lift, 0);
+      expect(
+        sheetPose(SheetState(1), 1, 4, restLift: 0).curl.lift,
+        closeTo(0, 1e-12),
+      );
+      final turning = SheetState(0.5);
+      expect(
+        sheetPose(turning, 1, 4, restLift: 0).curl.lift,
+        closeTo(sheetPose(turning, 1, 4).curl.lift, 1e-12),
+      );
+    });
+
+    test('isResting turns true before the last damping tail ends', () {
+      final c = PaperBookController(sheetCount: 3);
+      expect(c.isResting, isTrue);
+      c.turn(1);
+      expect(c.isResting, isFalse);
+      var t = 0.0;
+      while (!c.isResting && t < 5) {
+        c.tick(1 / 60);
+        t += 1 / 60;
+      }
+      expect(c.isResting, isTrue);
+      expect(c.isSettled, isFalse);
+      expect(t, lessThan(2));
+    });
+
+    test('a hold already seen by the arena starts turning at once', () {
+      final c = PaperBookController(sheetCount: 6);
+      c.pointerDown(
+        1,
+        Offset.zero,
+        const Offset(0.5, 0),
+        heldFor: PaperBookController.holdDelay,
+      );
+      c.tick(1 / 60);
+      expect(c.page, 1);
+    });
+
+    test('invalidate reports the page, or null for all', () async {
+      final c = PaperBookController(sheetCount: 3);
+      final seen = <int?>[];
+      c.invalidations.listen(seen.add);
+      c.invalidate(2);
+      c.invalidate();
+      expect(seen, [2, null]);
+      c.dispose();
     });
   });
 }

@@ -162,9 +162,12 @@ void paperPoint(
 /// Texture coordinates use the top-left origin: `v = 0` is the top edge.
 class PaperGrid {
   /// Creates a grid with [segmentsX] × [segmentsY] quads, flat and unturned.
-  PaperGrid({this.segmentsX = 64, this.segmentsY = 88})
-    : assert(segmentsX > 0 && segmentsY > 0),
-      assert((segmentsX + 1) * (segmentsY + 1) <= 65536) {
+  PaperGrid({
+    this.segmentsX = 64,
+    this.segmentsY = 88,
+    this.aspect = kPageAspect,
+  }) : assert(segmentsX > 0 && segmentsY > 0),
+       assert((segmentsX + 1) * (segmentsY + 1) <= 65536) {
     final cols = segmentsX + 1, rows = segmentsY + 1;
     positions = Float32List(cols * rows * 3);
     frontNormals = Float32List(cols * rows * 3);
@@ -220,6 +223,9 @@ class PaperGrid {
   /// Quads across the width and the height.
   final int segmentsX, segmentsY;
 
+  /// Sheet height divided by sheet width.
+  final double aspect;
+
   /// Vertices per row and number of rows.
   int get columns => segmentsX + 1;
   int get rows => segmentsY + 1;
@@ -241,7 +247,7 @@ class PaperGrid {
   double xAt(int i) => i / segmentsX;
 
   /// Flat sheet y for row [j] (row 0 is the top edge).
-  double yAt(int j) => (0.5 - j / segmentsY) * kPageAspect;
+  double yAt(int j) => (0.5 - j / segmentsY) * aspect;
 
   /// Recomputes [positions] and both normal arrays for [params].
   void deform(CurlParams params) {
