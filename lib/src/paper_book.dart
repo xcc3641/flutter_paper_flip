@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/rendering.dart' hide RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart' hide Animation;
@@ -204,8 +204,178 @@ class PaperBook extends StatefulWidget {
   static int sheetCountFor(int pageCount, PaperBookLayout layout) =>
       layout == PaperBookLayout.single ? pageCount : (pageCount + 1) ~/ 2;
 
+  /// Compiles the shaders a book with [style] draws with, ahead of time.
+  ///
+  /// The first frame a book draws otherwise stalls while they compile (a few
+  /// hundred milliseconds). Call it once where a stall does not show, such
+  /// as behind a splash or loading screen, with the style the book will use.
+  /// Does nothing where Flutter GPU is unavailable.
+  static Future<void> warmUp({PaperBookStyle style = const PaperBookStyle()}) =>
+      _warmUp(style);
+
   @override
   State<PaperBook> createState() => _PaperBookState();
+}
+
+bool _gpuMissing = false;
+
+/// A scene to draw sheets in, or null where Flutter GPU cannot start.
+Scene? _newScene() {
+  if (_gpuMissing) return null;
+  try {
+    return Scene();
+  } catch (error) {
+    _gpuMissing = true;
+    debugPrint(
+      'flutter_paper_flip: Flutter GPU is unavailable, so pages change '
+      'without a turn. ($error)',
+    );
+    return null;
+  }
+}
+
+/// Lights [scene] for [style], with a floor when the background is opaque.
+void _lightScene(Scene scene, PaperBookStyle style) {
+  scene
+    ..exposure = style.exposure
+    ..renderScale = style.renderScale
+    ..antiAliasingMode = Scene.isAntiAliasingModeSupported(style.antiAliasing)
+        ? style.antiAliasing
+        : AntiAliasingMode.auto
+    ..environment = EnvironmentMap.constantDiffuse(
+      vm.Vector3.all(style.ambient),
+    )
+    ..directionalLight = DirectionalLight(
+      direction: vm.Vector3(3.5, -1.3, -4.1).normalized(),
+      intensity: style.lightIntensity,
+      castsShadow: style.shadows,
+      shadowCascadeCount: 1,
+      shadowStrength: style.shadowStrength,
+      shadowMaxDistance: 5,
+      shadowMapResolution: style.shadowMapResolution,
+      shadowSoftness: style.shadowSoftness,
+      shadowDepthBias: 0.02,
+      shadowNormalBias: 0.02,
+    );
+  if (style.background.a >= 1) {
+    // A floor to catch the book's shadow; a transparent background has
+    // none, so the content behind the widget shows instead.
+    final floorMaterial = PhysicallyBasedMaterial()
+      ..setBaseColor(style.background.toRgba())
+      ..metallicFactor = 0
+      ..roughnessFactor = 1;
+    scene.add(
+      Node(
+          name: 'floor',
+          mesh: Mesh(PlaneGeometry(width: 40, depth: 40), floorMaterial),
+        )
+        ..rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi / 2)
+        ..position = vm.Vector3(0, 0, -0.05)
+        ..shadowCastingMode = ShadowCastingMode.off,
+    );
+  }
+}
+
+PhysicallyBasedMaterial _paperMaterial(
+  PaperBookStyle style,
+  Texture2D texture,
+) {
+  final material = PhysicallyBasedMaterial(baseColorTexture: texture)
+    ..metallicFactor = style.paperMetallic
+    ..roughnessFactor = style.paperRoughness;
+  if (style._rounded) {
+    // Snapshot corners are transparent black, so filtered edge texels
+    // darken towards the default cutoff; a high cutoff keeps only texels
+    // close to the paper colour (no dark fringe along rounded corners).
+    material
+      ..alphaMode = AlphaMode.mask
+      ..alphaCutoff = 0.9;
+  }
+  return material;
+}
+
+/// Sheet [i] with [textures] on its front and back, not yet in a scene.
+_SheetRender _newSheet(
+  PaperBookStyle style,
+  int i,
+  (Texture2D, Texture2D) textures, {
+  required int segmentsX,
+  required int segmentsY,
+  required double aspect,
+}) {
+  final grid = PaperGrid(
+    segmentsX: segmentsX,
+    segmentsY: segmentsY,
+    aspect: aspect,
+  );
+  final front = MeshGeometry.fromArrays(
+    positions: grid.positions,
+    normals: grid.frontNormals,
+    texCoords: grid.frontTexCoords,
+    indices: grid.frontIndices,
+    storage: GeometryStorage.updatable,
+  );
+  final back = MeshGeometry.fromArrays(
+    positions: grid.positions,
+    normals: grid.backNormals,
+    texCoords: grid.backTexCoords,
+    indices: grid.backIndices,
+    storage: GeometryStorage.updatable,
+  );
+  final frontMaterial = _paperMaterial(style, textures.$1);
+  final backMaterial = _paperMaterial(style, textures.$2);
+  final frontNode = Node(
+    name: 'sheet$i.front',
+    mesh: Mesh(front, frontMaterial),
+  )..frustumCulled = false;
+  final backNode = Node(name: 'sheet$i.back', mesh: Mesh(back, backMaterial))
+    ..frustumCulled = false
+    ..shadowCastingMode = ShadowCastingMode.off;
+  final node = Node(name: 'sheet$i')
+    ..add(frontNode)
+    ..add(backNode);
+  return _SheetRender(
+    grid,
+    front,
+    back,
+    node,
+    frontNode,
+    frontMaterial,
+    backMaterial,
+  );
+}
+
+Future<void> _warmUp(PaperBookStyle style) async {
+  final scene = _newScene();
+  if (scene == null) return;
+  try {
+    await Scene.initializeStaticResources();
+    _lightScene(scene, style);
+    final side = paperSide(4, 4, style.paperColor);
+    final texture = await Texture2D.fromImage(side, opaque: !style._rounded);
+    side.dispose();
+    final sheet = _newSheet(
+      style,
+      0,
+      (texture, texture),
+      segmentsX: 2,
+      segmentsY: 2,
+      aspect: kPageAspect,
+    );
+    sheet.frontNode.shadowCastingMode = ShadowCastingMode.doubleSided;
+    scene.add(sheet.node);
+    await scene.warmUp([
+      RenderView(
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0, 0, BookCamera.distance),
+          target: vm.Vector3.zero(),
+          fovRadiansY: 0.6,
+        ),
+      ),
+    ], sliceBudget: const Duration(milliseconds: 50));
+  } finally {
+    scene.dispose();
+  }
 }
 
 class _SheetRender {
@@ -238,7 +408,6 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
 
   // Without Flutter GPU nothing can draw the turning sheets: the book then
   // shows its pages flat and changes page without a turn.
-  static bool _gpuMissing = false;
   bool _flat = false;
   Ticker? _flatTicker;
   Duration _flatLast = Duration.zero;
@@ -296,24 +465,14 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _flat = !_createScene();
+    final scene = _newScene();
+    if (scene == null) {
+      _flat = true;
+    } else {
+      _scene = scene;
+    }
     _bindController();
     _resetPages();
-  }
-
-  bool _createScene() {
-    if (_gpuMissing) return false;
-    try {
-      _scene = Scene();
-      return true;
-    } catch (error) {
-      _gpuMissing = true;
-      debugPrint(
-        'flutter_paper_flip: Flutter GPU is unavailable, so pages change '
-        'without a turn. ($error)',
-      );
-      return false;
-    }
   }
 
   void _bindController() {
@@ -706,112 +865,24 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   void _light() {
     if (_lit) return;
     _lit = true;
-    final style = widget.style;
-    _scene
-      ..exposure = style.exposure
-      ..renderScale = style.renderScale
-      ..antiAliasingMode = Scene.isAntiAliasingModeSupported(style.antiAliasing)
-          ? style.antiAliasing
-          : AntiAliasingMode.auto
-      ..environment = EnvironmentMap.constantDiffuse(
-        vm.Vector3.all(style.ambient),
-      )
-      ..directionalLight = DirectionalLight(
-        direction: vm.Vector3(3.5, -1.3, -4.1).normalized(),
-        intensity: style.lightIntensity,
-        castsShadow: style.shadows,
-        shadowCascadeCount: 1,
-        shadowStrength: style.shadowStrength,
-        shadowMaxDistance: 5,
-        shadowMapResolution: style.shadowMapResolution,
-        shadowSoftness: style.shadowSoftness,
-        shadowDepthBias: 0.02,
-        shadowNormalBias: 0.02,
-      );
-    if (style.background.a >= 1) {
-      // A floor to catch the book's shadow; a transparent background has
-      // none, so the content behind the widget shows instead.
-      final floorMaterial = PhysicallyBasedMaterial()
-        ..setBaseColor(style.background.toRgba())
-        ..metallicFactor = 0
-        ..roughnessFactor = 1;
-      _scene.add(
-        Node(
-            name: 'floor',
-            mesh: Mesh(PlaneGeometry(width: 40, depth: 40), floorMaterial),
-          )
-          ..rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi / 2)
-          ..position = vm.Vector3(0, 0, -0.05)
-          ..shadowCastingMode = ShadowCastingMode.off,
-      );
-    }
+    _lightScene(_scene, widget.style);
     _scene.add(_book);
   }
 
   void _buildSheets() {
     if (!mounted || _textures.any((t) => t == null)) return;
     _light();
-    final style = widget.style;
-    PhysicallyBasedMaterial paper(Texture2D texture) {
-      final material = PhysicallyBasedMaterial(baseColorTexture: texture)
-        ..metallicFactor = style.paperMetallic
-        ..roughnessFactor = style.paperRoughness;
-      if (style._rounded) {
-        // Snapshot corners are transparent black, so filtered edge texels
-        // darken towards the default cutoff; a high cutoff keeps only texels
-        // close to the paper colour (no dark fringe along rounded corners).
-        material
-          ..alphaMode = AlphaMode.mask
-          ..alphaCutoff = 0.9;
-      }
-      return material;
-    }
-
     for (var i = 0; i < _textures.length; i++) {
-      final grid = PaperGrid(
+      final sheet = _newSheet(
+        widget.style,
+        i,
+        _textures[i]!,
         segmentsX: widget.segmentsX,
         segmentsY: widget.segmentsY,
         aspect: _controller.pageAspect,
       );
-      final front = MeshGeometry.fromArrays(
-        positions: grid.positions,
-        normals: grid.frontNormals,
-        texCoords: grid.frontTexCoords,
-        indices: grid.frontIndices,
-        storage: GeometryStorage.updatable,
-      );
-      final back = MeshGeometry.fromArrays(
-        positions: grid.positions,
-        normals: grid.backNormals,
-        texCoords: grid.backTexCoords,
-        indices: grid.backIndices,
-        storage: GeometryStorage.updatable,
-      );
-      final frontMaterial = paper(_textures[i]!.$1);
-      final backMaterial = paper(_textures[i]!.$2);
-      final frontNode = Node(
-        name: 'sheet$i.front',
-        mesh: Mesh(front, frontMaterial),
-      )..frustumCulled = false;
-      final backNode =
-          Node(name: 'sheet$i.back', mesh: Mesh(back, backMaterial))
-            ..frustumCulled = false
-            ..shadowCastingMode = ShadowCastingMode.off;
-      final node = Node(name: 'sheet$i')
-        ..add(frontNode)
-        ..add(backNode);
-      _book.add(node);
-      _sheets.add(
-        _SheetRender(
-          grid,
-          front,
-          back,
-          node,
-          frontNode,
-          frontMaterial,
-          backMaterial,
-        ),
-      );
+      _book.add(sheet.node);
+      _sheets.add(sheet);
     }
     _syncScene();
     setState(() => _ready = true);

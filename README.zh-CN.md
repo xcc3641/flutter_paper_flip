@@ -136,6 +136,14 @@ PaperBook(
 
 `PaperBook.images(images: [...])` 直接接收 `ui.Image`，组件不会释放它们。`PaperBookStyle` 用来调纸张、光照、阴影、透印和渲染质量。
 
+### 预热着色器
+
+书第一次绘制时要编译着色器，那一帧会卡几百毫秒。可以在看不出卡顿的地方（比如启动页、加载页）提前编译，传入书要用的样式：
+
+```dart
+await PaperBook.warmUp(style: myStyle);
+```
+
 ## 性能与内存
 
 Pixel 8 Pro（120 Hz），example 的 profile 包，20 页，每页逻辑尺寸 300 × 413：

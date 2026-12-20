@@ -137,6 +137,14 @@ PaperBook(
 
 `PaperBook.images(images: [...])` takes `ui.Image`s directly; the widget does not dispose them. `PaperBookStyle` tunes the paper, light, shadows, show-through and render quality.
 
+### Warming up shaders
+
+The first frame a book draws compiles its shaders, which stalls that frame for a few hundred milliseconds. Compile them ahead of time where a stall does not show, such as behind a splash or loading screen, with the style the book will use:
+
+```dart
+await PaperBook.warmUp(style: myStyle);
+```
+
 ## Performance and memory
 
 Measured on a Pixel 8 Pro (120 Hz screen) with a profile build of the example, which has 20 pages of 300 × 413 logical size:

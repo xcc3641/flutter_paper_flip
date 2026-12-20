@@ -1,3 +1,8 @@
+## 0.1.2
+
+* `PaperBook.warmUp` compiles a book's shaders ahead of time, so its first
+  frame does not stall.
+
 ## 0.1.1
 
 * Without Flutter GPU (flag missing, Impeller off, widget tests) the book no
