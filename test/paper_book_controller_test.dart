@@ -15,8 +15,14 @@ void settle(PaperBookController c, {double seconds = 5, double dt = 1 / 60}) {
 
 /// Simulates a drag on the right page from book x = 0.8, moving [dxPixels]
 /// over [frames] frames, then releasing.
-void drag(PaperBookController c, double dxPixels,
-    {int frames = 30, double dt = 1 / 60, bool release = true, double y = 0}) {
+void drag(
+  PaperBookController c,
+  double dxPixels, {
+  int frames = 30,
+  double dt = 1 / 60,
+  bool release = true,
+  double y = 0,
+}) {
   const start = Offset(500, 200);
   expect(c.pointerDown(1, start, Offset(0.8, y)), isTrue);
   for (var i = 1; i <= frames; i++) {
@@ -70,11 +76,15 @@ void main() {
 
     test('piles stack the top sheet highest on both sides', () {
       // Right pile, page 3 open: sheet 3 is on top of 4.
-      expect(sheetPose(SheetState(0), 3, 10).z,
-          greaterThan(sheetPose(SheetState(0), 4, 10).z));
+      expect(
+        sheetPose(SheetState(0), 3, 10).z,
+        greaterThan(sheetPose(SheetState(0), 4, 10).z),
+      );
       // Left pile: sheet 2 is on top of sheet 1.
-      expect(sheetPose(SheetState(1), 2, 10).z,
-          greaterThan(sheetPose(SheetState(1), 1, 10).z));
+      expect(
+        sheetPose(SheetState(1), 2, 10).z,
+        greaterThan(sheetPose(SheetState(1), 1, 10).z),
+      );
     });
 
     test('a tilted fold shortens the curl', () {
@@ -99,7 +109,10 @@ void main() {
       final c = PaperBookController(sheetCount: 4, initialPage: 1);
       var notified = 0;
       c.addListener(() => notified++);
-      expect(c.pointerDown(1, const Offset(10, 10), const Offset(0.5, 0)), isTrue);
+      expect(
+        c.pointerDown(1, const Offset(10, 10), const Offset(0.5, 0)),
+        isTrue,
+      );
       c.pointerUp(1);
       expect(c.page, 2);
       expect(notified, 1);
@@ -220,7 +233,10 @@ void main() {
   group('single layout', () {
     PaperBookController single({int sheets = 5, int page = 0}) =>
         PaperBookController(
-            sheetCount: sheets, initialPage: page, layout: PaperBookLayout.single);
+          sheetCount: sheets,
+          initialPage: page,
+          layout: PaperBookLayout.single,
+        );
 
     void tap(PaperBookController c, double x) {
       expect(c.pointerDown(1, const Offset(300, 300), Offset(x, 0)), isTrue);
@@ -233,8 +249,12 @@ void main() {
       expect(c.pointerDown(1, start, Offset(fromX, 0)), isTrue);
       for (var i = 1; i <= 30; i++) {
         final dx = dxPixels * i / 30;
-        c.pointerMove(1, start + Offset(dx, 0), Offset(fromX + dx / _ppu, 0),
-            pixelsPerUnit: _ppu);
+        c.pointerMove(
+          1,
+          start + Offset(dx, 0),
+          Offset(fromX + dx / _ppu, 0),
+          pixelsPerUnit: _ppu,
+        );
         c.tick(1 / 60);
       }
       c.pointerUp(1);
@@ -273,8 +293,12 @@ void main() {
       final c = single(page: 2);
       const start = Offset(300, 300);
       c.pointerDown(1, start, const Offset(0.8, 0));
-      c.pointerMove(1, start + const Offset(2, 40), const Offset(0.8, 0.1),
-          pixelsPerUnit: _ppu);
+      c.pointerMove(
+        1,
+        start + const Offset(2, 40),
+        const Offset(0.8, 0.1),
+        pixelsPerUnit: _ppu,
+      );
       c.tick(1 / 60);
       expect(c.sheets.every((s) => s.progress == 0 || s.progress == 1), isTrue);
       c.pointerUp(1);

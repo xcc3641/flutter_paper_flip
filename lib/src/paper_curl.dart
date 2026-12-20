@@ -76,8 +76,18 @@ class CurlParams {
       other.rotationSin == rotationSin;
 
   @override
-  int get hashCode => Object.hash(progress, bend, direction, lift, foldCos,
-      foldSin, curlStart, curlLength, rotationCos, rotationSin);
+  int get hashCode => Object.hash(
+    progress,
+    bend,
+    direction,
+    lift,
+    foldCos,
+    foldSin,
+    curlStart,
+    curlLength,
+    rotationCos,
+    rotationSin,
+  );
 
   @override
   String toString() =>
@@ -111,8 +121,13 @@ double spineLift(double x) {
 ///
 /// `x` runs from the spine (0) to the free edge (1); `y` is the vertical
 /// coordinate in `[-kHalfPageHeight, kHalfPageHeight]`.
-void paperPoint(CurlParams c, double x, double y, List<double> out,
-    [int offset = 0]) {
+void paperPoint(
+  CurlParams c,
+  double x,
+  double y,
+  List<double> out, [
+  int offset = 0,
+]) {
   final along = x * c.foldCos + y * c.foldSin;
   final across = -x * c.foldSin + y * c.foldCos;
   final distance = math.max(0.0, along - c.curlStart);
@@ -127,7 +142,8 @@ void paperPoint(CurlParams c, double x, double y, List<double> out,
   final sz = -c.direction * distance * versine;
   final rx = sx * c.rotationCos - sz * c.rotationSin;
   var rz = sx * c.rotationSin + sz * c.rotationCos;
-  rz += (spineLift(x) +
+  rz +=
+      (spineLift(x) +
           _ripple(x, y) *
               _smoothstep(0, 0.35, x) *
               -math.cos(c.progress * math.pi)) *
@@ -147,8 +163,8 @@ void paperPoint(CurlParams c, double x, double y, List<double> out,
 class PaperGrid {
   /// Creates a grid with [segmentsX] × [segmentsY] quads, flat and unturned.
   PaperGrid({this.segmentsX = 64, this.segmentsY = 88})
-      : assert(segmentsX > 0 && segmentsY > 0),
-        assert((segmentsX + 1) * (segmentsY + 1) <= 65536) {
+    : assert(segmentsX > 0 && segmentsY > 0),
+      assert((segmentsX + 1) * (segmentsY + 1) <= 65536) {
     final cols = segmentsX + 1, rows = segmentsY + 1;
     positions = Float32List(cols * rows * 3);
     frontNormals = Float32List(cols * rows * 3);
@@ -231,7 +247,10 @@ class PaperGrid {
   void deform(CurlParams params) {
     final cols = columns, rws = rows;
     final c = params, out = positions;
-    final fc = c.foldCos, fs = c.foldSin, rc = c.rotationCos, rs = c.rotationSin;
+    final fc = c.foldCos,
+        fs = c.foldSin,
+        rc = c.rotationCos,
+        rs = c.rotationSin;
     final bendPerUnit = c.bend / math.max(c.curlLength, 0.001);
     final ripple = -math.cos(c.progress * math.pi);
     // Same math as [paperPoint], with the flat-only terms precomputed.
@@ -252,7 +271,9 @@ class PaperGrid {
         final k = (j * cols + i) * 3;
         out[k] = sx * rc - sz * rs;
         out[k + 1] = curved * fs + across * fc;
-        out[k + 2] = sx * rs + sz * rc +
+        out[k + 2] =
+            sx * rs +
+            sz * rc +
             (_spine[i] + _ripples[j * cols + i] * ripple) * c.lift;
       }
     }
@@ -266,8 +287,12 @@ class PaperGrid {
         final right = i == cols - 1 ? i : i + 1;
         final r = (j * cols + right) * 3, l = (j * cols + left) * 3;
         final u = (up * cols + i) * 3, d = (down * cols + i) * 3;
-        final ax = p[r] - p[l], ay = p[r + 1] - p[l + 1], az = p[r + 2] - p[l + 2];
-        final bx = p[u] - p[d], by = p[u + 1] - p[d + 1], bz = p[u + 2] - p[d + 2];
+        final ax = p[r] - p[l],
+            ay = p[r + 1] - p[l + 1],
+            az = p[r + 2] - p[l + 2];
+        final bx = p[u] - p[d],
+            by = p[u + 1] - p[d + 1],
+            bz = p[u + 2] - p[d + 2];
         var nx = ay * bz - az * by;
         var ny = az * bx - ax * bz;
         var nz = ax * by - ay * bx;

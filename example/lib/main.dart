@@ -11,10 +11,8 @@ class DemoApp extends StatelessWidget {
   const DemoApp({super.key});
 
   @override
-  Widget build(BuildContext context) => const MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: DemoPage(),
-      );
+  Widget build(BuildContext context) =>
+      const MaterialApp(debugShowCheckedModeBanner: false, home: DemoPage());
 }
 
 const int _sides = 20;
@@ -22,12 +20,12 @@ const int _sides = 20;
 /// Generated printed sides: a solid colour and a page number. Stand-ins for
 /// real page screenshots.
 List<Widget> _buildPages() => [
-      for (var i = 0; i < _sides; i++)
-        _DemoPageSide(
-          number: i + 1,
-          color: HSLColor.fromAHSL(1, (i * 37) % 360, 0.45, 0.78).toColor(),
-        ),
-    ];
+  for (var i = 0; i < _sides; i++)
+    _DemoPageSide(
+      number: i + 1,
+      color: HSLColor.fromAHSL(1, (i * 37) % 360, 0.45, 0.78).toColor(),
+    ),
+];
 
 class _DemoPageSide extends StatelessWidget {
   const _DemoPageSide({required this.number, required this.color});
@@ -42,8 +40,9 @@ class _DemoPageSide extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
-          crossAxisAlignment:
-              left ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+          crossAxisAlignment: left
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.end,
           children: [
             Expanded(
               child: DecoratedBox(
@@ -89,7 +88,6 @@ class DemoPage extends StatefulWidget {
 /// Show the frame-time readout on screen (it is always logged).
 const _showStats = bool.fromEnvironment('PAPER_FLIP_STATS');
 
-
 class _DemoPageState extends State<DemoPage> {
   final _pages = _buildPages();
   PaperBookLayout _layout = PaperBookLayout.single;
@@ -104,13 +102,13 @@ class _DemoPageState extends State<DemoPage> {
 
   // Phones read one page at a time in portrait; tablets show the spread.
   void _applyOrientation() => SystemChrome.setPreferredOrientations(
-        _layout == PaperBookLayout.single
-            ? const [DeviceOrientation.portraitUp]
-            : const [
-                DeviceOrientation.landscapeLeft,
-                DeviceOrientation.landscapeRight,
-              ],
-      );
+    _layout == PaperBookLayout.single
+        ? const [DeviceOrientation.portraitUp]
+        : const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ],
+  );
 
   void _setLayout(PaperBookLayout layout) {
     if (layout == _layout) return;
@@ -122,6 +120,7 @@ class _DemoPageState extends State<DemoPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _applyOrientation();
   }
+
   final List<FrameTiming> _timings = [];
   String _perf = '';
 
@@ -149,7 +148,8 @@ class _DemoPageState extends State<DemoPage> {
     // book stops rendering when nothing moves).
     final gaps = <double>[];
     for (var i = 1; i < _timings.length; i++) {
-      final gap = (_timings[i].timestampInMicroseconds(FramePhase.vsyncStart) -
+      final gap =
+          (_timings[i].timestampInMicroseconds(FramePhase.vsyncStart) -
               _timings[i - 1].timestampInMicroseconds(FramePhase.vsyncStart)) /
           1000;
       if (gap < 100) gaps.add(gap);
@@ -157,8 +157,10 @@ class _DemoPageState extends State<DemoPage> {
     final fps = gaps.isEmpty
         ? 0
         : 1000 / (gaps.reduce((a, b) => a + b) / gaps.length);
-    double p(List<double> v, double q) => v[(v.length * q).floor().clamp(0, v.length - 1)];
-    final line = 'frames ${_timings.length}  ~${fps.toStringAsFixed(0)} fps  '
+    double p(List<double> v, double q) =>
+        v[(v.length * q).floor().clamp(0, v.length - 1)];
+    final line =
+        'frames ${_timings.length}  ~${fps.toStringAsFixed(0)} fps  '
         'build p50 ${p(build, .5).toStringAsFixed(1)} / p90 ${p(build, .9).toStringAsFixed(1)} ms  '
         'raster p50 ${p(raster, .5).toStringAsFixed(1)} / p90 ${p(raster, .9).toStringAsFixed(1)} ms';
     debugPrint('[paper_flip perf] $line');
@@ -219,9 +221,11 @@ class _DemoPageState extends State<DemoPage> {
                     onPressed: () => _controller.turn(-1),
                     icon: const Icon(Icons.chevron_left),
                   ),
-                  Text(_layout == PaperBookLayout.single
-                      ? '${_controller.page + 1} / ${_controller.sheetCount}'
-                      : '${_controller.page} / ${_controller.sheetCount}'),
+                  Text(
+                    _layout == PaperBookLayout.single
+                        ? '${_controller.page + 1} / ${_controller.sheetCount}'
+                        : '${_controller.page} / ${_controller.sheetCount}',
+                  ),
                   IconButton(
                     onPressed: () => _controller.turn(1),
                     icon: const Icon(Icons.chevron_right),

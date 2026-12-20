@@ -10,7 +10,7 @@ class BookCamera {
   /// the view height the sheet height may take; [width] is the book width
   /// (with margins) that must fit horizontally.
   BookCamera(this.viewport, {this.fill = 0.8, this.width = 2.3})
-      : assert(viewport.width > 0 && viewport.height > 0) {
+    : assert(viewport.width > 0 && viewport.height > 0) {
     final aspect = viewport.width / viewport.height;
     viewHeight = math.max(kPageAspect / fill, width / aspect);
     fovY = 2 * math.atan(viewHeight / 2 / distance);

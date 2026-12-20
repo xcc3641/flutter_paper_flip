@@ -30,7 +30,11 @@ void main() {
 
     test('a half rotation lays the sheet on the left side', () {
       const c = CurlParams(
-          progress: 1, lift: 0, rotationCos: -1, rotationSin: 0);
+        progress: 1,
+        lift: 0,
+        rotationCos: -1,
+        rotationSin: 0,
+      );
       final p = point(c, 0.7, 0.2);
       expect(p[0], closeTo(-0.7, 1e-12));
       expect(p[1], closeTo(0.2, 1e-12));
@@ -38,15 +42,22 @@ void main() {
     });
 
     test('the curl keeps the arc length of the paper', () {
-      const c = CurlParams(lift: 0, bend: math.pi, curlStart: 0.2, curlLength: 0.8);
+      const c = CurlParams(
+        lift: 0,
+        bend: math.pi,
+        curlStart: 0.2,
+        curlLength: 0.8,
+      );
       const n = 2000;
       var length = 0.0;
       var prev = point(c, 0, 0);
       for (var i = 1; i <= n; i++) {
         final p = point(c, i / n, 0);
-        length += math.sqrt(math.pow(p[0] - prev[0], 2) +
-            math.pow(p[1] - prev[1], 2) +
-            math.pow(p[2] - prev[2], 2));
+        length += math.sqrt(
+          math.pow(p[0] - prev[0], 2) +
+              math.pow(p[1] - prev[1], 2) +
+              math.pow(p[2] - prev[2], 2),
+        );
         prev = p;
       }
       expect(length, closeTo(1.0, 1e-4));
@@ -141,7 +152,9 @@ void main() {
 
     test('normals follow the curl and stay unit length', () {
       final g = PaperGrid(segmentsX: 16, segmentsY: 16)
-        ..deform(const CurlParams(lift: 0, bend: math.pi, curlStart: 0, curlLength: 1));
+        ..deform(
+          const CurlParams(lift: 0, bend: math.pi, curlStart: 0, curlLength: 1),
+        );
       for (var v = 0; v < g.vertexCount; v++) {
         final x = g.frontNormals[v * 3],
             y = g.frontNormals[v * 3 + 1],

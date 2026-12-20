@@ -10,34 +10,46 @@ import 'package:flutter/widgets.dart';
 /// physically based one.
 ///
 /// Returns `(front, back)`; the caller owns the returned images.
-(ui.Image, ui.Image) composeSheetSides(ui.Image front, ui.Image back,
-    {double showThrough = 0.035}) {
+(ui.Image, ui.Image) composeSheetSides(
+  ui.Image front,
+  ui.Image back, {
+  double showThrough = 0.035,
+}) {
   ui.Image bake(ui.Image side, ui.Image through) {
     final w = side.width, h = side.height;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     final dst = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
     final paint = Paint()..filterQuality = FilterQuality.medium;
-    canvas.drawImageRect(side,
-        Rect.fromLTWH(0, 0, side.width.toDouble(), side.height.toDouble()),
-        dst, paint);
+    canvas.drawImageRect(
+      side,
+      Rect.fromLTWH(0, 0, side.width.toDouble(), side.height.toDouble()),
+      dst,
+      paint,
+    );
     if (showThrough > 0) {
       canvas.save();
       canvas.translate(w.toDouble(), 0);
       canvas.scale(-1, 1);
       canvas.saveLayer(dst, Paint()..blendMode = BlendMode.multiply);
       canvas.drawImageRect(
-          through,
-          Rect.fromLTWH(
-              0, 0, through.width.toDouble(), through.height.toDouble()),
-          dst,
-          paint);
+        through,
+        Rect.fromLTWH(
+          0,
+          0,
+          through.width.toDouble(),
+          through.height.toDouble(),
+        ),
+        dst,
+        paint,
+      );
       // Fade the multiply toward white: mix(1, ink, showThrough).
       canvas.drawRect(
-          dst,
-          Paint()
-            ..color = Color.fromRGBO(255, 255, 255, 1 - showThrough)
-            ..blendMode = BlendMode.srcOver);
+        dst,
+        Paint()
+          ..color = Color.fromRGBO(255, 255, 255, 1 - showThrough)
+          ..blendMode = BlendMode.srcOver,
+      );
       canvas.restore();
       canvas.restore();
     }
@@ -93,8 +105,10 @@ class PageRasterizer extends StatefulWidget {
 }
 
 class _PageRasterizerState extends State<PageRasterizer> {
-  late final List<GlobalKey> _keys =
-      List.generate(widget.pages.length, (_) => GlobalKey());
+  late final List<GlobalKey> _keys = List.generate(
+    widget.pages.length,
+    (_) => GlobalKey(),
+  );
   bool _done = false;
 
   @override
@@ -110,8 +124,9 @@ class _PageRasterizerState extends State<PageRasterizer> {
       final object = key.currentContext?.findRenderObject();
       if (object is! RenderRepaintBoundary) {
         if (attempt < 10) {
-          WidgetsBinding.instance
-              .addPostFrameCallback((_) => _capture(attempt + 1));
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _capture(attempt + 1),
+          );
           WidgetsBinding.instance.scheduleFrame();
         }
         return;

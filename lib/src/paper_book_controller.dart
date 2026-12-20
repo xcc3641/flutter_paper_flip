@@ -8,7 +8,8 @@ import 'package:flutter/foundation.dart';
 
 import 'paper_curl.dart';
 
-double _clamp(double v, double lo, double hi) => v < lo ? lo : (v > hi ? hi : v);
+double _clamp(double v, double lo, double hi) =>
+    v < lo ? lo : (v > hi ? hi : v);
 
 /// Smoothstep on `[0, 1]`.
 double smooth01(double t) {
@@ -59,7 +60,9 @@ SheetPose sheetPose(SheetState s, int index, int count) {
   final curlStart = 1 - curlLength;
   final bend = math.sin(p * math.pi) * math.pi * s.arc;
   final edgeDistance = math.max(
-      0.0, cos + sin * (kHalfPageHeight * sin.sign) - curlStart);
+    0.0,
+    cos + sin * (kHalfPageHeight * sin.sign) - curlStart,
+  );
   final cornerAngle = edgeDistance / curlLength * bend;
   final versine = cornerAngle.abs() < 0.0001
       ? 0.0
@@ -155,8 +158,10 @@ class PaperBookController extends ChangeNotifier {
        _page = initialPage.clamp(0, _maxPage(sheetCount, layout)),
        _initialPage = initialPage.clamp(0, _maxPage(sheetCount, layout)) {
     sheets = List.generate(
-        sheetCount, (i) => SheetState(i < _page ? 1.0 : 0.0),
-        growable: false);
+      sheetCount,
+      (i) => SheetState(i < _page ? 1.0 : 0.0),
+      growable: false,
+    );
     offsetX = _targetOffsetX;
   }
 
@@ -215,16 +220,14 @@ class PaperBookController extends ChangeNotifier {
   bool get isSettled => _settled;
   bool _settled = false;
 
-  double get _targetOffsetX => _single
-      ? -0.5
-      : (_page == 0 ? -0.5 : (_page == sheetCount ? 0.5 : 0.0));
+  double get _targetOffsetX =>
+      _single ? -0.5 : (_page == 0 ? -0.5 : (_page == sheetCount ? 0.5 : 0.0));
 
   /// Pose of sheet [index] for the current state.
   SheetPose poseOf(int index) => sheetPose(sheets[index], index, sheetCount);
 
   /// Distance of sheet [index] from the top of its pile (0 = top).
-  int pileDepth(int index) =>
-      index < _page ? _page - 1 - index : index - _page;
+  int pileDepth(int index) => index < _page ? _page - 1 - index : index - _page;
 
   /// Whether sheet [index] is being animated or dragged right now.
   bool isActive(int index) =>
@@ -240,7 +243,10 @@ class PaperBookController extends ChangeNotifier {
   void _curve(SheetState sheet, Offset point) {
     // Pulling the upper/lower corner changes the fold axis continuously.
     sheet.angleTarget = _clamp(
-        -math.atan2(point.dy, point.dx.abs() + 0.15) * 0.48, -0.68, 0.68);
+      -math.atan2(point.dy, point.dx.abs() + 0.15) * 0.48,
+      -0.68,
+      0.68,
+    );
     sheet.arcTarget = curl * (0.94 + point.dy.abs() * 0.08);
   }
 
@@ -296,8 +302,12 @@ class PaperBookController extends ChangeNotifier {
 
   /// Moves the press. [pixelsPerUnit] converts screen pixels to book units
   /// (book height in pixels divided by [kPageAspect]).
-  void pointerMove(int pointer, Offset screen, Offset book,
-      {required double pixelsPerUnit}) {
+  void pointerMove(
+    int pointer,
+    Offset screen,
+    Offset book, {
+    required double pixelsPerUnit,
+  }) {
     final g = _gesture;
     if (g == null || g.pointer != pointer) return;
     final delta = screen - g.start;
@@ -332,7 +342,8 @@ class PaperBookController extends ChangeNotifier {
     }
     final displacement = g.forward ? g.target - g.base : g.base - g.target;
     final launch = g.forward ? g.speed : -g.speed;
-    final commit = !cancel &&
+    final commit =
+        !cancel &&
         (!g.moved || displacement > commitDistance || launch > commitSpeed);
     if (commit) _setPage(_page + (g.forward ? 1 : -1));
     _animate(g.index, commit == g.forward ? 1.0 : 0.0, g.speed);
@@ -352,7 +363,8 @@ class PaperBookController extends ChangeNotifier {
         : (book.dx >= 0 ? _page : _page - 1);
     final inside =
         book.dx.abs() < 1.04 && book.dy.abs() < kHalfPageHeight + 0.02;
-    final next = inside &&
+    final next =
+        inside &&
             index >= 0 &&
             index < maxPage &&
             !_animations.containsKey(index)
@@ -378,9 +390,12 @@ class PaperBookController extends ChangeNotifier {
     final held = _gesture;
     _curve(
       sheet,
-      Offset(0.9, holding && held != null && held.decided
-          ? sheets[held.index].angleTarget * -1.5
-          : -0.25),
+      Offset(
+        0.9,
+        holding && held != null && held.decided
+            ? sheets[held.index].angleTarget * -1.5
+            : -0.25,
+      ),
     );
     _setPage(_page + (forward ? 1 : -1));
     _animate(index, forward ? 1.0 : 0.0);
