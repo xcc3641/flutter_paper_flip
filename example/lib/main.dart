@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_paper_flip/flutter_paper_flip.dart';
 
 void main() => runApp(const DemoApp());
@@ -85,12 +86,41 @@ class DemoPage extends StatefulWidget {
   State<DemoPage> createState() => _DemoPageState();
 }
 
+/// Show the frame-time readout on screen (it is always logged).
+const _showStats = bool.fromEnvironment('PAPER_FLIP_STATS');
+
 class _DemoPageState extends State<DemoPage> {
-  final _controller = PaperBookController(
-    sheetCount: (_sides + 1) ~/ 2,
-    initialPage: 5,
-  );
   final _pages = _buildPages();
+  PaperBookLayout _layout = PaperBookLayout.single;
+  late PaperBookController _controller = _controllerFor(_layout);
+
+  PaperBookController _controllerFor(PaperBookLayout layout) =>
+      PaperBookController(
+        sheetCount: PaperBook.sheetCountFor(_sides, layout),
+        initialPage: layout == PaperBookLayout.single ? 0 : 5,
+        layout: layout,
+      );
+
+  // Phones read one page at a time in portrait; tablets show the spread.
+  void _applyOrientation() => SystemChrome.setPreferredOrientations(
+        _layout == PaperBookLayout.single
+            ? const [DeviceOrientation.portraitUp]
+            : const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ],
+      );
+
+  void _setLayout(PaperBookLayout layout) {
+    if (layout == _layout) return;
+    final old = _controller;
+    setState(() {
+      _layout = layout;
+      _controller = _controllerFor(layout);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    _applyOrientation();
+  }
   final List<FrameTiming> _timings = [];
   String _perf = '';
 
@@ -98,6 +128,7 @@ class _DemoPageState extends State<DemoPage> {
   void initState() {
     super.initState();
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    _applyOrientation();
   }
 
   @override
@@ -131,7 +162,7 @@ class _DemoPageState extends State<DemoPage> {
         'raster p50 ${p(raster, .5).toStringAsFixed(1)} / p90 ${p(raster, .9).toStringAsFixed(1)} ms';
     debugPrint('[paper_flip perf] $line');
     _timings.clear();
-    if (mounted) setState(() => _perf = line);
+    if (mounted && _showStats) setState(() => _perf = line);
   }
 
   @override
@@ -142,10 +173,37 @@ class _DemoPageState extends State<DemoPage> {
         children: [
           Positioned.fill(
             child: PaperBook(
+              key: ValueKey(_layout),
               pages: _pages,
+              layout: _layout,
               controller: _controller,
               pageSize: const Size(300, 300 * kPageAspect),
               onPageChanged: (_) => setState(() {}),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            right: 16,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SegmentedButton<PaperBookLayout>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: PaperBookLayout.single,
+                      label: Text('Single'),
+                    ),
+                    ButtonSegment(
+                      value: PaperBookLayout.spread,
+                      label: Text('Spread'),
+                    ),
+                  ],
+                  selected: {_layout},
+                  onSelectionChanged: (v) => _setLayout(v.first),
+                ),
+              ),
             ),
           ),
           Positioned(
@@ -160,7 +218,9 @@ class _DemoPageState extends State<DemoPage> {
                     onPressed: () => _controller.turn(-1),
                     icon: const Icon(Icons.chevron_left),
                   ),
-                  Text('${_controller.page} / ${_controller.sheetCount}'),
+                  Text(_layout == PaperBookLayout.single
+                      ? '${_controller.page + 1} / ${_controller.sheetCount}'
+                      : '${_controller.page} / ${_controller.sheetCount}'),
                   IconButton(
                     onPressed: () => _controller.turn(1),
                     icon: const Icon(Icons.chevron_right),
