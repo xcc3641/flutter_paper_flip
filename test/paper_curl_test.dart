@@ -80,6 +80,28 @@ void main() {
   });
 
   group('PaperGrid', () {
+    test('deform matches paperPoint at every vertex', () {
+      final g = PaperGrid(segmentsX: 16, segmentsY: 22);
+      final out = List<double>.filled(3, 0);
+      for (final s in [SheetState(0.3), SheetState(0.5), SheetState(0.85)]) {
+        s
+          ..angle = 0.4
+          ..arc = 0.83
+          ..direction = -1;
+        final c = sheetPose(s, 2, 5).curl;
+        g.deform(c);
+        for (var j = 0; j < g.rows; j++) {
+          for (var i = 0; i < g.columns; i++) {
+            paperPoint(c, g.xAt(i), g.yAt(j), out);
+            final k = (j * g.columns + i) * 3;
+            for (var a = 0; a < 3; a++) {
+              expect(g.positions[k + a], closeTo(out[a], 1e-5));
+            }
+          }
+        }
+      }
+    });
+
     test('sizes and index ranges', () {
       final g = PaperGrid(segmentsX: 4, segmentsY: 6);
       expect(g.vertexCount, 5 * 7);

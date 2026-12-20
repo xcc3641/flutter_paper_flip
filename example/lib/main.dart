@@ -89,6 +89,7 @@ class DemoPage extends StatefulWidget {
 /// Show the frame-time readout on screen (it is always logged).
 const _showStats = bool.fromEnvironment('PAPER_FLIP_STATS');
 
+
 class _DemoPageState extends State<DemoPage> {
   final _pages = _buildPages();
   PaperBookLayout _layout = PaperBookLayout.single;

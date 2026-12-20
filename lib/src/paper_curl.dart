@@ -178,8 +178,28 @@ class PaperGrid {
     }
     frontIndices = List.unmodifiable(front);
     backIndices = List.unmodifiable(back);
+    // Terms of [paperPoint] that depend only on the flat position.
+    _flatX = Float32List(cols);
+    _spine = Float32List(cols);
+    for (var i = 0; i < cols; i++) {
+      _flatX[i] = xAt(i);
+      _spine[i] = spineLift(_flatX[i]);
+    }
+    _flatY = Float32List(rows);
+    for (var j = 0; j < rows; j++) {
+      _flatY[j] = yAt(j);
+    }
+    _ripples = Float32List(cols * rows);
+    for (var j = 0; j < rows; j++) {
+      for (var i = 0; i < cols; i++) {
+        _ripples[j * cols + i] =
+            _ripple(_flatX[i], _flatY[j]) * _smoothstep(0, 0.35, _flatX[i]);
+      }
+    }
     deform(const CurlParams());
   }
+
+  late final Float32List _flatX, _flatY, _spine, _ripples;
 
   /// Quads across the width and the height.
   final int segmentsX, segmentsY;
@@ -210,10 +230,30 @@ class PaperGrid {
   /// Recomputes [positions] and both normal arrays for [params].
   void deform(CurlParams params) {
     final cols = columns, rws = rows;
+    final c = params, out = positions;
+    final fc = c.foldCos, fs = c.foldSin, rc = c.rotationCos, rs = c.rotationSin;
+    final bendPerUnit = c.bend / math.max(c.curlLength, 0.001);
+    final ripple = -math.cos(c.progress * math.pi);
+    // Same math as [paperPoint], with the flat-only terms precomputed.
     for (var j = 0; j < rws; j++) {
-      final y = yAt(j);
+      final y = _flatY[j];
       for (var i = 0; i < cols; i++) {
-        paperPoint(params, xAt(i), y, positions, (j * cols + i) * 3);
+        final x = _flatX[i];
+        final along = x * fc + y * fs;
+        final across = -x * fs + y * fc;
+        final distance = math.max(0.0, along - c.curlStart);
+        final angle = distance * bendPerUnit;
+        var curved = along, sz = 0.0;
+        if (angle.abs() >= 0.0001) {
+          curved = along - distance + distance * math.sin(angle) / angle;
+          sz = -c.direction * distance * (1 - math.cos(angle)) / angle;
+        }
+        final sx = curved * fc - across * fs;
+        final k = (j * cols + i) * 3;
+        out[k] = sx * rc - sz * rs;
+        out[k + 1] = curved * fs + across * fc;
+        out[k + 2] = sx * rs + sz * rc +
+            (_spine[i] + _ripples[j * cols + i] * ripple) * c.lift;
       }
     }
     // Normals from grid neighbours (central differences in the interior).

@@ -24,9 +24,11 @@ class PaperBookStyle {
     this.shadows = true,
     this.shadowStrength = 0.5,
     this.shadowSoftness = 0.25,
-    this.shadowMapResolution = 2048,
+    this.shadowMapResolution = 1024,
     this.showThrough = 0.025,
     this.exposure = 1.0,
+    this.renderScale = 1.0,
+    this.antiAliasing = AntiAliasingMode.auto,
   });
 
   /// Colour of the surface under the book.
@@ -53,6 +55,14 @@ class PaperBookStyle {
 
   /// Scene exposure.
   final double exposure;
+
+  /// Resolution of the 3D render target relative to the screen. Lower
+  /// values save GPU memory and fill rate at the cost of sharpness.
+  final double renderScale;
+
+  /// Edge anti-aliasing of the 3D view. [AntiAliasingMode.msaa] keeps
+  /// four samples per pixel in every render target.
+  final AntiAliasingMode antiAliasing;
 }
 
 /// A book whose sheets curl softly when turned, rendered in 3D with
@@ -119,7 +129,9 @@ class PaperBook extends StatefulWidget {
   /// Logical size each page widget is laid out at.
   final Size pageSize;
 
-  /// Rasterization scale; defaults to the device pixel ratio capped at 2.
+  /// Pixel density of the page textures and of the 3D render target;
+  /// defaults to the device pixel ratio capped at 2. Raise it for sharper
+  /// small text at the cost of GPU memory (both scale with its square).
   final double? pixelRatio;
 
   final PaperBookStyle style;
@@ -144,8 +156,14 @@ class PaperBook extends StatefulWidget {
 }
 
 class _SheetRender {
-  _SheetRender(this.grid, this.front, this.back, this.node, this.frontNode,
-      this.backNode);
+  _SheetRender(
+    this.grid,
+    this.front,
+    this.back,
+    this.node,
+    this.frontNode,
+    this.backNode,
+  );
   final PaperGrid grid;
   final MeshGeometry front, back;
   final Node node, frontNode, backNode;
@@ -178,10 +196,14 @@ class _PaperBookState extends State<PaperBook> {
     final sheets = PaperBook.sheetCountFor(widget._sideCount, widget.layout);
     if (widget.controller != null) {
       _controller = widget.controller!;
-      assert(_controller.sheetCount == sheets,
-          'controller.sheetCount must be $sheets');
-      assert(_controller.layout == widget.layout,
-          'controller.layout must be ${widget.layout}');
+      assert(
+        _controller.sheetCount == sheets,
+        'controller.sheetCount must be $sheets',
+      );
+      assert(
+        _controller.layout == widget.layout,
+        'controller.layout must be ${widget.layout}',
+      );
     } else {
       _controller = PaperBookController(
         sheetCount: sheets,
@@ -237,21 +259,38 @@ class _PaperBookState extends State<PaperBook> {
       final single = widget.layout == PaperBookLayout.single;
       final count = PaperBook.sheetCountFor(sides.length, widget.layout);
       final textures = <(Texture2D, Texture2D)>[];
-      for (var i = 0; i < count; i++) {
-        final front = single ? sides[i] : sides[2 * i];
-        final hasBack = !single && 2 * i + 1 < sides.length;
-        final back = hasBack
-            ? sides[2 * i + 1]
-            : blankSide(front.width, front.height, const Color(0xFFFBF9F4));
-        final (f, b) =
-            composeSheetSides(front, back, showThrough: style.showThrough);
-        if (!hasBack) back.dispose();
-        textures.add((
-          await Texture2D.fromImage(f, opaque: true),
-          await Texture2D.fromImage(b, opaque: true),
-        ));
-        f.dispose();
-        b.dispose();
+      if (single) {
+        // Every back is blank paper, so the sheets share one tiny texture
+        // and the fronts need no show-through pass.
+        final blank = blankSide(4, 4, const Color(0xFFFBF9F4));
+        final back = await Texture2D.fromImage(blank, opaque: true);
+        blank.dispose();
+        for (var i = 0; i < count; i++) {
+          textures.add((
+            await Texture2D.fromImage(sides[i], opaque: true),
+            back,
+          ));
+        }
+      } else {
+        for (var i = 0; i < count; i++) {
+          final front = sides[2 * i];
+          final hasBack = 2 * i + 1 < sides.length;
+          final back = hasBack
+              ? sides[2 * i + 1]
+              : blankSide(front.width, front.height, const Color(0xFFFBF9F4));
+          final (f, b) = composeSheetSides(
+            front,
+            back,
+            showThrough: style.showThrough,
+          );
+          if (!hasBack) back.dispose();
+          textures.add((
+            await Texture2D.fromImage(f, opaque: true),
+            await Texture2D.fromImage(b, opaque: true),
+          ));
+          f.dispose();
+          b.dispose();
+        }
       }
       if (owned) {
         for (final s in sides) {
@@ -262,8 +301,13 @@ class _PaperBookState extends State<PaperBook> {
       _setUpScene(textures);
       setState(() => _ready = true);
     } catch (error, stack) {
-      FlutterError.reportError(FlutterErrorDetails(
-          exception: error, stack: stack, library: 'flutter_paper_flip'));
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'flutter_paper_flip',
+        ),
+      );
       if (mounted) setState(() => _error = error);
     }
   }
@@ -272,8 +316,13 @@ class _PaperBookState extends State<PaperBook> {
     final style = widget.style;
     _scene
       ..exposure = style.exposure
-      ..environment =
-          EnvironmentMap.constantDiffuse(vm.Vector3.all(style.ambient))
+      ..renderScale = style.renderScale
+      ..antiAliasingMode = Scene.isAntiAliasingModeSupported(style.antiAliasing)
+          ? style.antiAliasing
+          : AntiAliasingMode.auto
+      ..environment = EnvironmentMap.constantDiffuse(
+        vm.Vector3.all(style.ambient),
+      )
       ..directionalLight = DirectionalLight(
         direction: vm.Vector3(3.5, -1.3, -4.1).normalized(),
         intensity: style.lightIntensity,
@@ -291,19 +340,22 @@ class _PaperBookState extends State<PaperBook> {
       ..setBaseColor(style.background.toRgba())
       ..metallicFactor = 0
       ..roughnessFactor = 1;
-    final floor = Node(
-      name: 'floor',
-      mesh: Mesh(PlaneGeometry(width: 14, depth: 14), floorMaterial),
-    )
-      ..rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi / 2)
-      ..position = vm.Vector3(0, 0, -0.05)
-      ..shadowCastingMode = ShadowCastingMode.off;
+    final floor =
+        Node(
+            name: 'floor',
+            mesh: Mesh(PlaneGeometry(width: 14, depth: 14), floorMaterial),
+          )
+          ..rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi / 2)
+          ..position = vm.Vector3(0, 0, -0.05)
+          ..shadowCastingMode = ShadowCastingMode.off;
     _scene.add(floor);
     _scene.add(_book);
 
     for (var i = 0; i < textures.length; i++) {
-      final grid =
-          PaperGrid(segmentsX: widget.segmentsX, segmentsY: widget.segmentsY);
+      final grid = PaperGrid(
+        segmentsX: widget.segmentsX,
+        segmentsY: widget.segmentsY,
+      );
       final front = MeshGeometry.fromArrays(
         positions: grid.positions,
         normals: grid.frontNormals,
@@ -322,11 +374,14 @@ class _PaperBookState extends State<PaperBook> {
           PhysicallyBasedMaterial(baseColorTexture: t)
             ..metallicFactor = style.paperMetallic
             ..roughnessFactor = style.paperRoughness;
-      final frontNode = Node(name: 'sheet$i.front', mesh: Mesh(front, paper(textures[i].$1)))
-        ..frustumCulled = false;
-      final backNode = Node(name: 'sheet$i.back', mesh: Mesh(back, paper(textures[i].$2)))
-        ..frustumCulled = false
-        ..shadowCastingMode = ShadowCastingMode.off;
+      final frontNode = Node(
+        name: 'sheet$i.front',
+        mesh: Mesh(front, paper(textures[i].$1)),
+      )..frustumCulled = false;
+      final backNode =
+          Node(name: 'sheet$i.back', mesh: Mesh(back, paper(textures[i].$2)))
+            ..frustumCulled = false
+            ..shadowCastingMode = ShadowCastingMode.off;
       final node = Node(name: 'sheet$i')
         ..add(frontNode)
         ..add(backNode);
@@ -357,9 +412,13 @@ class _PaperBookState extends State<PaperBook> {
         s.lastZ = pose.z;
         s.node.position = vm.Vector3(0, 0, pose.z);
       }
-      // Only the top of each pile and moving sheets throw shadows.
-      final casts = c.pileDepth(i) < 3 || c.isActive(i);
-      final mode = casts ? ShadowCastingMode.doubleSided : ShadowCastingMode.off;
+      // Sheets buried in a pile are hidden by the ones above: only the top
+      // two of each pile and moving sheets are drawn and throw shadows.
+      final visible = c.isActive(i) || c.pileDepth(i) < 2;
+      if (s.node.visible != visible) s.node.visible = visible;
+      final mode = visible
+          ? ShadowCastingMode.doubleSided
+          : ShadowCastingMode.off;
       if (s.frontNode.shadowCastingMode != mode) {
         s.frontNode.shadowCastingMode = mode;
       }
@@ -393,15 +452,23 @@ class _PaperBookState extends State<PaperBook> {
     if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryMouseButton) {
       return;
     }
-    if (_controller.pointerDown(e.pointer, e.localPosition, _toBook(e.localPosition))) {
+    if (_controller.pointerDown(
+      e.pointer,
+      e.localPosition,
+      _toBook(e.localPosition),
+    )) {
       _wake();
     }
   }
 
   void _move(PointerMoveEvent e) {
     if (_camera == null) return;
-    _controller.pointerMove(e.pointer, e.localPosition, _toBook(e.localPosition),
-        pixelsPerUnit: _camera!.pixelsPerUnit);
+    _controller.pointerMove(
+      e.pointer,
+      e.localPosition,
+      _toBook(e.localPosition),
+      pixelsPerUnit: _camera!.pixelsPerUnit,
+    );
     _wake();
   }
 
@@ -426,13 +493,17 @@ class _PaperBookState extends State<PaperBook> {
         child: Center(child: Text('PaperBook failed: $_error')),
       );
     }
+    // Page textures and the 3D render target share one density: rendering
+    // finer than the textures adds memory and fill cost but no detail.
+    final density =
+        widget.pixelRatio ??
+        math.min(MediaQuery.devicePixelRatioOf(context), 2.0);
     if (!_ready) {
       if (widget.pages != null) {
         return PageRasterizer(
           pages: widget.pages!,
           logicalSize: widget.pageSize,
-          pixelRatio: widget.pixelRatio ??
-              math.min(MediaQuery.devicePixelRatioOf(context), 2.0),
+          pixelRatio: density,
           cover: placeholder,
           onCaptured: (images) => _build(images, owned: true),
           onError: (error, stack) => setState(() => _error = error),
@@ -440,42 +511,44 @@ class _PaperBookState extends State<PaperBook> {
       }
       return placeholder;
     }
-    return LayoutBuilder(builder: (context, box) {
-      final size = box.biggest;
-      final camera = _camera =
-          size.isEmpty
-              ? null
-              : (widget.layout == PaperBookLayout.single
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = box.biggest;
+        final camera = _camera = size.isEmpty
+            ? null
+            : (widget.layout == PaperBookLayout.single
                   ? BookCamera(size, fill: 0.86, width: 1.12)
                   : BookCamera(size));
-      if (camera == null) return const SizedBox.shrink();
-      return MouseRegion(
-        onExit: (_) {
-          _controller.hover(null);
-          _wake();
-        },
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _down,
-          onPointerMove: _move,
-          onPointerUp: _up,
-          onPointerCancel: _up,
-          onPointerHover: _hover,
-          child: SceneView(
-            _scene,
-            controller: _view,
-            renderMode: _animating
-                ? SceneRenderMode.continuous
-                : SceneRenderMode.onDemand,
-            onTick: _onTick,
-            camera: PerspectiveCamera(
-              position: vm.Vector3(0, 0, BookCamera.distance),
-              target: vm.Vector3.zero(),
-              fovRadiansY: camera.fovY,
+        if (camera == null) return const SizedBox.shrink();
+        return MouseRegion(
+          onExit: (_) {
+            _controller.hover(null);
+            _wake();
+          },
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _down,
+            onPointerMove: _move,
+            onPointerUp: _up,
+            onPointerCancel: _up,
+            onPointerHover: _hover,
+            child: SceneView(
+              _scene,
+              controller: _view,
+              renderMode: _animating
+                  ? SceneRenderMode.continuous
+                  : SceneRenderMode.onDemand,
+              onTick: _onTick,
+              pixelRatio: density,
+              camera: PerspectiveCamera(
+                position: vm.Vector3(0, 0, BookCamera.distance),
+                target: vm.Vector3.zero(),
+                fovRadiansY: camera.fovY,
+              ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
