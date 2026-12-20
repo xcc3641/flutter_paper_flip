@@ -29,7 +29,11 @@ Recorded on a Pixel 8 Pro: drag, drag back, tap forward, tap back, hold to keep 
 - **Real 3D paper**: each sheet is a 64 × 88 mesh that curls around a moving cylinder, lit by a shadow-casting light, with spine lift and a faint ripple.
 - **Two layouts, one parameter**: `single` binds one page at the left spine (phones, portrait); `spread` shows two facing pages (tablets, landscape).
 - **Hands-on turning**: the sheet follows your finger and its height tilts the fold. Releasing keeps your velocity. Tap to turn one page; hold to keep turning.
-- **Pages from widgets or images**: widgets are rasterized once to textures. You can also pass `ui.Image`s you already have.
+- **Live pages**: at rest the page is your real widget. It scrolls, takes taps and hosts overlays. Only while a sheet moves does the book show 3D sheets textured with snapshots, and a snapshot is retaken whenever the page repaints.
+- **Plays well with page content**: the book claims horizontal drags only. Vertical scrolling and taps inside the page keep working.
+- **Forward gate**: `canTurnForward` can refuse a forward turn. The page then lifts at most 22% and springs back, and `onForwardBlocked` fires so you can show a hint.
+- **Page area and look**: place the page anywhere with `pageRect`, round each corner, and use a transparent background.
+- **Pages from images too**: pass `ui.Image`s you already have.
 - **Renders only while something moves**: the view goes idle when the book is still.
 
 ## Requirements
@@ -57,8 +61,7 @@ dependencies:
 PaperBook(
   pages: [for (var i = 0; i < 12; i++) StoryPage(i)],
   layout: PaperBookLayout.single,
-  pageSize: const Size(300, 300 * kPageAspect),
-  onPageChanged: (page) {},
+  onPageChanged: (page, direction) {}, // direction: +1 forward, -1 back
 );
 
 // Tablet: two facing pages; sheet i carries page 2i (front) and 2i + 1 (back).
@@ -77,11 +80,52 @@ final controller = PaperBookController(
   layout: PaperBookLayout.single,
 );
 
-controller.turn(1);   // next page
-controller.turn(-1);  // previous page
-controller.jumpTo(0); // no animation
-controller.page;      // pages turned so far (a ChangeNotifier)
+controller.turn(1);      // next page
+controller.turn(-1);     // previous page
+controller.animateTo(5); // several pages with one visible turn
+controller.jumpTo(0);    // no animation
+controller.page;         // pages turned so far (a ChangeNotifier)
+controller.invalidate(3); // retake page 3's snapshot (no argument: all pages)
 ```
+
+### Live pages
+
+Page widgets are laid out at the page size and stay mounted. The ones in view are interactive, and the others are kept off screen with their tickers paused. The book retakes a page's snapshot by itself after the page repaints or a scroll ends, once the page has been quiet for 250 ms. If the page changes in a way that does not repaint it, call `controller.invalidate(page)`.
+
+Use `pressToTurn: false` when pages are full of tappable content and only dragging should turn. With the default `true`, a tap that no widget inside the page takes turns the page, and holding still keeps turning.
+
+### Gating forward turns
+
+```dart
+PaperBook(
+  pages: pages,
+  layout: PaperBookLayout.single,
+  canTurnForward: () => audioFinished,             // asked at each attempt
+  onForwardBlocked: () => showToast('Listen first'), // drag, flick, tap or hold
+);
+```
+
+Turning back, and turning from code (`turn`, `animateTo`), are never gated.
+
+### Page area, corners and background
+
+```dart
+PaperBook(
+  pages: pages,
+  layout: PaperBookLayout.single,
+  pageRect: const Rect.fromLTWH(20, 120, 372, 790), // in the widget's box
+  style: const PaperBookStyle(
+    background: Color(0x00000000), // transparent: your backdrop shows through
+    paperColor: Color(0xFFFFFBF2),  // blank sheet backs
+    borderRadius: BorderRadius.only(
+      topLeft: Radius.circular(20),
+      topRight: Radius.circular(42),
+    ),
+  ),
+);
+```
+
+`pageRect` is the page (single) or both facing pages (spread) at rest, and its shape sets the page shape. Make the widget larger than `pageRect` so the curl has room to rise; a full-screen book with a page rect in the middle is typical. Without `pageRect` the book is centred with that room left around it. Corner radii are as seen on the front, with the spine on the left. A transparent background has no floor, so the book casts no ground shadow.
 
 | Gesture | Single | Spread |
 | --- | --- | --- |
@@ -97,7 +141,7 @@ Measured on a Pixel 8 Pro (120 Hz screen) with a profile build of the example, w
 
 | | Single | Spread |
 | --- | --- | --- |
-| Frame rate while turning | ~110 fps | ~110 fps |
+| Frame rate while turning | ~110–120 fps | ~110–120 fps |
 | UI thread build p50 / p90 | 2.8 / 6.5 ms | 2.6 / 6.0 ms |
 | Raster p50 / p90 | 1.9 / 9 ms | 1.9 / 9 ms |
 | GPU memory (`GL mtrack`) | 270 MB | 240 MB |
@@ -114,7 +158,8 @@ To spend less: use fewer or smaller pages, a lower `pixelRatio`, `renderScale` <
 
 ## Limitations
 
-- Pages are **snapshots**. Widgets are captured once when the book builds, so they are not interactive inside the book and later changes do not show up.
+- While a sheet moves, its pages are snapshots: animations inside a page pause during the turn, and the 3D paper is lit, so it is a shade off the live page (the two cross-fade).
+- Pages are snapshotted only once they have been quiet for 250 ms, so a page that animates nonstop turns with the snapshot taken when the turn starts.
 - The single layout uses the same cylindrical curl as the spread. It does not yet do the cone-shaped curl of paper.design's mobile version.
 - Verified on Android (Pixel 8 Pro). iOS has not been run yet.
 
@@ -131,7 +176,7 @@ cd example
 flutter run --profile   # Flutter GPU is already enabled in the example
 ```
 
-The example switches between Single (portrait) and Spread (landscape) and logs frame timings as `[paper_flip perf]`.
+The example switches between Single (portrait), Spread (landscape) and Story. Story is a reading-app page with scrolling text, tappable words, rounded corners on a transparent background, and a "Lock forward" switch that shows a SnackBar when a turn is refused. Frame timings are logged as `[paper_flip perf]`.
 
 ## Credits
 
