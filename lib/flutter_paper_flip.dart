@@ -1,5 +1,5 @@
-/// Soft, curling page turns for a two-page book, rendered in 3D with
-/// flutter_scene.
+/// Soft, curling paper page turns in single-page or two-page layouts,
+/// rendered in 3D with flutter_scene.
 library;
 
 export 'package:flutter_scene/scene.dart' show AntiAliasingMode;

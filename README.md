@@ -1,82 +1,142 @@
-# flutter_paper_flip
+<h1 align="center">flutter_paper_flip</h1>
 
-Soft, curling page turns for a two-page book, rendered in real 3D with
-[flutter_scene](https://pub.dev/packages/flutter_scene) on Flutter GPU.
+<p align="center">
+Soft, curling paper page turns rendered in real 3D with
+<a href="https://pub.dev/packages/flutter_scene">flutter_scene</a> on Flutter GPU.
+</p>
 
-![Mid-turn on a Pixel 8 Pro](doc/screenshots/mid-turn.png)
+<p align="center">
+<a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+<img src="https://img.shields.io/badge/platform-android%20%7C%20ios-blue.svg" alt="Platform">
+</p>
 
-- Each sheet is a 64 × 88 subdivided plane curled around a cylinder in a
-  rotated fold frame (arc length preserved), then rotated about the spine.
-- Drag a sheet (progress follows the finger, the finger height tilts the
-  fold), release with velocity, tap to turn one, hold to keep turning,
-  mouse hover lifts the corner.
-- Physically based paper, a shadow-casting directional light, faint
-  show-through of the other side, and spine lift / paper ripple.
-- Pages are widgets (rasterized once to `ui.Image`) or images you already
-  have (e.g. page screenshots).
-- The view renders only while something moves.
+<p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
+
+---
+
+```dart
+PaperBook(pages: myPages, layout: PaperBookLayout.single)
+```
+
+| Single page (phones) | Two-page spread (tablets) |
+| :---: | :---: |
+| <img src="doc/demo-single.gif" width="240" alt="Single page: drag, tap and hold to turn"> | <img src="doc/demo-spread.gif" width="460" alt="Spread: drag, tap and hold to turn"> |
+
+Recorded on a Pixel 8 Pro: drag, drag back, tap forward, tap back, hold to keep turning.
+
+## Features
+
+- **Real 3D paper**: each sheet is a 64 × 88 mesh that curls around a moving cylinder, lit by a shadow-casting light, with spine lift and a faint ripple.
+- **Two layouts, one parameter**: `single` binds one page at the left spine (phones, portrait); `spread` shows two facing pages (tablets, landscape).
+- **Hands-on turning**: the sheet follows your finger and its height tilts the fold. Releasing keeps your velocity. Tap to turn one page; hold to keep turning.
+- **Pages from widgets or images**: widgets are rasterized once to textures. You can also pass `ui.Image`s you already have.
+- **Renders only while something moves**: the view goes idle when the book is still.
 
 ## Requirements
 
-- Flutter ≥ 3.47.6 with Impeller (the default on native platforms).
-- Flutter GPU enabled in the **app** (off by default):
+- Flutter ≥ 3.47.6 with Impeller, which is the default on iOS and Android.
+- Flutter GPU must be enabled in the **app**. It is off by default:
 
 | Platform | File | Add |
 | --- | --- | --- |
-| iOS / macOS | `Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
-| Android | `AndroidManifest.xml`, in `<application>` | `<meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />` |
+| iOS | `ios/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
+| Android | `AndroidManifest.xml`, inside `<application>` | `<meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />` |
 
-or run with `flutter run --enable-flutter-gpu`.
+## Install
+
+```yaml
+dependencies:
+  flutter_paper_flip:
+    path: ../flutter_paper_flip # not on pub.dev yet
+```
 
 ## Usage
 
 ```dart
-final controller = PaperBookController(sheetCount: 10, initialPage: 5);
-
+// Phone: one page at a time, bound at the left spine.
 PaperBook(
-  pages: [for (var i = 0; i < 20; i++) MyPage(i)], // sheet i: front 2i, back 2i+1
-  controller: controller,
+  pages: [for (var i = 0; i < 12; i++) StoryPage(i)],
+  layout: PaperBookLayout.single,
   pageSize: const Size(300, 300 * kPageAspect),
   onPageChanged: (page) {},
 );
 
-controller.turn(1);   // next
-controller.turn(-1);  // previous
-controller.jumpTo(0); // no animation
+// Tablet: two facing pages; sheet i carries page 2i (front) and 2i + 1 (back).
+PaperBook(
+  pages: pages,
+  layout: PaperBookLayout.spread,
+  controller: controller,
+);
 ```
 
-`PaperBook.images(images: [...])` takes `ui.Image`s directly (the widget does
-not dispose them). `PaperBookStyle` tunes paper, light, shadows and
-show-through.
+Drive it from code with a controller. Its `layout` and `sheetCount` must match the book:
 
-The pure parts — `paperPoint` / `PaperGrid` (deformation), `sheetPose`
-(state → curl parameters) and `PaperBookController` (piles, drag, release,
-hold) — have no rendering dependency and are unit tested.
+```dart
+final controller = PaperBookController(
+  sheetCount: PaperBook.sheetCountFor(pages.length, PaperBookLayout.single),
+  layout: PaperBookLayout.single,
+);
+
+controller.turn(1);   // next page
+controller.turn(-1);  // previous page
+controller.jumpTo(0); // no animation
+controller.page;      // pages turned so far (a ChangeNotifier)
+```
+
+| Gesture | Single | Spread |
+| --- | --- | --- |
+| Drag left / right | next / previous page | next / previous sheet |
+| Tap | right two thirds: next, left third: previous | right page: next, left page: previous |
+| Hold still | keeps turning in that direction | keeps turning in that direction |
+
+`PaperBook.images(images: [...])` takes `ui.Image`s directly; the widget does not dispose them. `PaperBookStyle` tunes the paper, light, shadows, show-through and render quality.
+
+## Performance and memory
+
+Measured on a Pixel 8 Pro (120 Hz screen) with a profile build of the example, which has 20 pages of 300 × 413 logical size:
+
+| | Single | Spread |
+| --- | --- | --- |
+| Frame rate while turning | ~110 fps | ~110 fps |
+| UI thread build p50 / p90 | 2.8 / 6.5 ms | 2.6 / 6.0 ms |
+| Raster p50 / p90 | 1.9 / 9 ms | 1.9 / 9 ms |
+| GPU memory (`GL mtrack`) | 270 MB | 240 MB |
+| Total PSS | 566 MB | 535 MB |
+
+What costs what:
+
+- **Page textures**: each page costs about `width × height × pixelRatio² × 4 × 1.33` bytes, or about 3.5 MB at 300 × 413 and `pixelRatio` 2. Every texture stays on the GPU for the life of the book.
+- **3D render target**: drawn at the same density as the textures (`pixelRatio`, by default the device ratio capped at 2), with 4× MSAA. `PaperBookStyle.renderScale` scales it further.
+- **Shadow map**: 1024² by default (`shadowMapResolution`).
+- **CPU per frame**: about 1 ms to deform each moving sheet. Only the top two sheets of each pile, plus sheets in motion, are drawn.
+
+To spend less: use fewer or smaller pages, a lower `pixelRatio`, `renderScale` < 1, or `shadows: false`.
+
+## Limitations
+
+- Pages are **snapshots**. Widgets are captured once when the book builds, so they are not interactive inside the book and later changes do not show up.
+- The single layout uses the same cylindrical curl as the spread. It does not yet do the cone-shaped curl of paper.design's mobile version.
+- Verified on Android (Pixel 8 Pro). iOS has not been run yet.
+
+## Notes on flutter_scene (0.25.1)
+
+- `SceneView` in `SceneRenderMode.onDemand` passes `deltaSeconds == 0` to `onTick` and renders only a few frames per wake. Calling `requestFrame` from inside `onTick` does not extend that. This package times its own frames and switches to `continuous` while animating.
+- Directional shadows work, but depth/normal biases below about 0.02 produce acne on near-flat paper. With the default 0.02 bias, resting sheets in a pile do not shadow each other; only moving sheets do.
+- Sheets are deformed on the CPU and streamed with `GeometryStorage.updatable`. A `.fmat` vertex shader could move this work to the GPU.
 
 ## Example
 
 ```sh
 cd example
-flutter run            # Flutter GPU is already enabled in the example's platform files
+flutter run --profile   # Flutter GPU is already enabled in the example
 ```
 
-## Notes on flutter_scene (0.25.1)
-
-- `SceneView` in `SceneRenderMode.onDemand` passes `deltaSeconds == 0` to
-  `onTick` and only renders a few settle frames per wake; calling
-  `requestFrame` from inside `onTick` does not extend it. This package
-  times its own frames and switches to `continuous` while animating.
-- Directional shadows work, but small depth/normal biases (< ~0.02) produce
-  visible acne on near-flat paper; with the default 0.02 bias, sheets lying
-  in a pile do not shadow each other (only the turning sheet does).
-- The sheet surface is deformed on the CPU and streamed with
-  `MeshGeometry(storage: GeometryStorage.updatable)`; shadows follow
-  automatically. A `.fmat` vertex shader would move this to the GPU.
+The example switches between Single (portrait) and Spread (landscape) and logs frame timings as `[paper_flip perf]`.
 
 ## Credits
 
-Curl math and interaction logic are ported from
-[zjy365/threejs-page-flip](https://github.com/zjy365/threejs-page-flip)
-(MIT); see [NOTICE](NOTICE). The effect recreates the desktop magazine at
-[paper.design/mono](https://paper.design/mono); none of its code or artwork
-is used.
+The curl math and interaction model are ported from [zjy365/threejs-page-flip](https://github.com/zjy365/threejs-page-flip) (MIT); see [NOTICE](NOTICE). The effect recreates the magazine at [paper.design/mono](https://paper.design/mono). None of its code or artwork is used, and all demo pages are generated.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
