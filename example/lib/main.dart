@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_paper_flip/flutter_paper_flip.dart';
 
+import 'story_demo.dart';
+
 void main() => runApp(const DemoApp());
 
 class DemoApp extends StatelessWidget {
@@ -93,6 +95,9 @@ class _DemoPageState extends State<DemoPage> {
   PaperBookLayout _layout = PaperBookLayout.single;
   late PaperBookController _controller = _controllerFor(_layout);
 
+  /// Shows the reading-app demo (live pages, gate, page styling) instead.
+  bool _story = false;
+
   PaperBookController _controllerFor(PaperBookLayout layout) =>
       PaperBookController(
         sheetCount: PaperBook.sheetCountFor(_sides, layout),
@@ -102,13 +107,26 @@ class _DemoPageState extends State<DemoPage> {
 
   // Phones read one page at a time in portrait; tablets show the spread.
   void _applyOrientation() => SystemChrome.setPreferredOrientations(
-    _layout == PaperBookLayout.single
+    _story || _layout == PaperBookLayout.single
         ? const [DeviceOrientation.portraitUp]
         : const [
             DeviceOrientation.landscapeLeft,
             DeviceOrientation.landscapeRight,
           ],
   );
+
+  void _setMode(String mode) {
+    final story = mode == 'story';
+    if (story != _story) {
+      setState(() => _story = story);
+      _applyOrientation();
+    }
+    if (!story) {
+      _setLayout(
+        mode == 'single' ? PaperBookLayout.single : PaperBookLayout.spread,
+      );
+    }
+  }
 
   void _setLayout(PaperBookLayout layout) {
     if (layout == _layout) return;
@@ -174,16 +192,18 @@ class _DemoPageState extends State<DemoPage> {
       backgroundColor: const Color(0xFFE4E7E1),
       body: Stack(
         children: [
-          Positioned.fill(
-            child: PaperBook(
-              key: ValueKey(_layout),
-              pages: _pages,
-              layout: _layout,
-              controller: _controller,
-              pageSize: const Size(300, 300 * kPageAspect),
-              onPageChanged: (_) => setState(() {}),
+          if (_story)
+            const Positioned.fill(child: StoryDemo())
+          else
+            Positioned.fill(
+              child: PaperBook(
+                key: ValueKey(_layout),
+                pages: _pages,
+                layout: _layout,
+                controller: _controller,
+                onPageChanged: (_, _) => setState(() {}),
+              ),
             ),
-          ),
           Positioned(
             top: 0,
             right: 16,
@@ -191,60 +211,62 @@ class _DemoPageState extends State<DemoPage> {
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: SegmentedButton<PaperBookLayout>(
+                child: SegmentedButton<String>(
                   showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(
-                      value: PaperBookLayout.single,
-                      label: Text('Single'),
-                    ),
-                    ButtonSegment(
-                      value: PaperBookLayout.spread,
-                      label: Text('Spread'),
-                    ),
+                    ButtonSegment(value: 'single', label: Text('Single')),
+                    ButtonSegment(value: 'spread', label: Text('Spread')),
+                    ButtonSegment(value: 'story', label: Text('Story')),
                   ],
-                  selected: {_layout},
-                  onSelectionChanged: (v) => _setLayout(v.first),
+                  selected: {
+                    _story
+                        ? 'story'
+                        : _layout == PaperBookLayout.single
+                        ? 'single'
+                        : 'spread',
+                  },
+                  onSelectionChanged: (v) => _setMode(v.first),
                 ),
               ),
             ),
           ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 8,
-            child: SafeArea(
-              top: false,
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => _controller.turn(-1),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Text(
-                    _layout == PaperBookLayout.single
-                        ? '${_controller.page + 1} / ${_controller.sheetCount}'
-                        : '${_controller.page} / ${_controller.sheetCount}',
-                  ),
-                  IconButton(
-                    onPressed: () => _controller.turn(1),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _perf,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                      overflow: TextOverflow.ellipsis,
+          if (!_story)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 8,
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => _controller.turn(-1),
+                      icon: const Icon(Icons.chevron_left),
                     ),
-                  ),
-                ],
+                    Text(
+                      _layout == PaperBookLayout.single
+                          ? '${_controller.page + 1} / ${_controller.sheetCount}'
+                          : '${_controller.page} / ${_controller.sheetCount}',
+                    ),
+                    IconButton(
+                      onPressed: () => _controller.turn(1),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _perf,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
