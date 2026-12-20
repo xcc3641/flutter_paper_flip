@@ -101,19 +101,38 @@ class _Gesture {
     required this.index,
     required this.forward,
     required this.start,
+    required this.startBook,
     required this.base,
   }) : target = base;
 
   final int pointer;
-  final int index;
-  final bool forward;
+
+  /// Sheet being turned; -1 while a single-page press has not yet shown
+  /// which way it goes.
+  int index;
+  bool forward;
   final Offset start;
-  final double base;
+  final Offset startBook;
+  double base;
   double target;
+  bool get decided => index >= 0;
   bool moved = false;
   bool held = false;
   double speed = 0;
   double holdCountdown = PaperBookController.holdDelay;
+}
+
+/// How a [PaperBookController] lays out its sheets.
+enum PaperBookLayout {
+  /// Two pages side by side (tablets, desktops): sheets are printed on both
+  /// sides, the left pile is visible, and the side pressed picks the sheet.
+  spread,
+
+  /// One page at a time (phones in portrait): each sheet is bound at the
+  /// left spine and turns away to the left, off the view. Dragging left
+  /// turns forward, dragging right pulls the previous sheet back; taps and
+  /// holds on the left third of the page go back, elsewhere forward.
+  single,
 }
 
 /// Drives a paper book: which sheets are turned, drags, releases, taps,
@@ -129,11 +148,12 @@ class PaperBookController extends ChangeNotifier {
   PaperBookController({
     required this.sheetCount,
     int initialPage = 0,
+    this.layout = PaperBookLayout.spread,
     this.curl = 0.83,
     this.speed = 1,
   }) : assert(sheetCount > 0),
-       _page = initialPage.clamp(0, sheetCount),
-       _initialPage = initialPage.clamp(0, sheetCount) {
+       _page = initialPage.clamp(0, _maxPage(sheetCount, layout)),
+       _initialPage = initialPage.clamp(0, _maxPage(sheetCount, layout)) {
     sheets = List.generate(
         sheetCount, (i) => SheetState(i < _page ? 1.0 : 0.0),
         growable: false);
@@ -154,6 +174,21 @@ class PaperBookController extends ChangeNotifier {
 
   final int sheetCount;
   final int _initialPage;
+
+  /// Two-page spread or single page.
+  final PaperBookLayout layout;
+
+  bool get _single => layout == PaperBookLayout.single;
+
+  static int _maxPage(int sheetCount, PaperBookLayout layout) =>
+      layout == PaperBookLayout.single ? sheetCount - 1 : sheetCount;
+
+  /// Largest [page]. A single page book keeps its last page in view, so it
+  /// stops one sheet short; a spread can close on its back cover.
+  int get maxPage => _maxPage(sheetCount, layout);
+
+  /// In [PaperBookLayout.single], taps left of this book `x` go back.
+  static const double backZone = 1 / 3;
 
   /// Curl strength; 0 turns the sheet as a stiff board.
   double curl;
@@ -180,8 +215,9 @@ class PaperBookController extends ChangeNotifier {
   bool get isSettled => _settled;
   bool _settled = false;
 
-  double get _targetOffsetX =>
-      _page == 0 ? -0.5 : (_page == sheetCount ? 0.5 : 0.0);
+  double get _targetOffsetX => _single
+      ? -0.5
+      : (_page == 0 ? -0.5 : (_page == sheetCount ? 0.5 : 0.0));
 
   /// Pose of sheet [index] for the current state.
   SheetPose poseOf(int index) => sheetPose(sheets[index], index, sheetCount);
@@ -212,26 +248,50 @@ class PaperBookController extends ChangeNotifier {
   /// misses the book or there is no sheet to turn on that side.
   bool pointerDown(int pointer, Offset screen, Offset book) {
     if (_gesture != null) return false;
-    if (book.dx.abs() > 1.08 || book.dy.abs() > kHalfPageHeight + 0.06) {
-      return false;
+    if (book.dy.abs() > kHalfPageHeight + 0.06) return false;
+    if (_single) {
+      if (book.dx < -0.06 || book.dx > 1.08) return false;
+      _hover = null;
+      _gesture = _Gesture(
+        pointer: pointer,
+        index: -1,
+        forward: book.dx >= backZone,
+        start: screen,
+        startBook: book,
+        base: 0,
+      );
+      _settled = false;
+      return true;
     }
+    if (book.dx.abs() > 1.08) return false;
     final forward = book.dx >= 0;
     final index = forward ? _page : _page - 1;
-    if (index < 0 || index >= sheetCount) return false;
-    final sheet = sheets[index];
+    if (index < 0 || index >= maxPage) return false;
     _hover = null;
+    _gesture = _Gesture(
+      pointer: pointer,
+      index: -1,
+      forward: forward,
+      start: screen,
+      startBook: book,
+      base: 0,
+    );
+    _grab(_gesture!, index, forward, book);
+    _settled = false;
+    return true;
+  }
+
+  /// Binds the press to sheet [index].
+  void _grab(_Gesture g, int index, bool forward, Offset book) {
+    final sheet = sheets[index];
     _animations.remove(index);
     _curve(sheet, book);
     sheet.directionTarget = forward ? 1 : -1;
-    _gesture = _Gesture(
-      pointer: pointer,
-      index: index,
-      forward: forward,
-      start: screen,
-      base: sheet.progress,
-    );
-    _settled = false;
-    return true;
+    g
+      ..index = index
+      ..forward = forward
+      ..base = sheet.progress
+      ..target = sheet.progress;
   }
 
   /// Moves the press. [pixelsPerUnit] converts screen pixels to book units
@@ -243,6 +303,14 @@ class PaperBookController extends ChangeNotifier {
     final delta = screen - g.start;
     if (delta.distance > tapSlop) g.moved = true;
     if (g.held) return;
+    if (!g.decided) {
+      // Single page: the first clear horizontal motion picks the sheet.
+      if (!g.moved || delta.dx.abs() < tapSlop) return;
+      final forward = delta.dx < 0;
+      final index = forward ? _page : _page - 1;
+      if (index < 0 || index >= maxPage) return;
+      _grab(g, index, forward, book);
+    }
     // Dragging a full sheet width (with a little slack) turns it once.
     g.target = _clamp(g.base - delta.dx / (pixelsPerUnit * 1.4), 0, 1);
     _curve(sheets[g.index], book);
@@ -257,6 +325,11 @@ class PaperBookController extends ChangeNotifier {
     _gesture = null;
     _hover = null;
     if (g.held) return;
+    if (!g.decided) {
+      // Single page: a tap turns by zone; an undecided drag does nothing.
+      if (!g.moved && !cancel) _turn(g.forward ? 1 : -1, holding: false);
+      return;
+    }
     final displacement = g.forward ? g.target - g.base : g.base - g.target;
     final launch = g.forward ? g.speed : -g.speed;
     final commit = !cancel &&
@@ -274,12 +347,14 @@ class PaperBookController extends ChangeNotifier {
       _hover = null;
       return;
     }
-    final index = book.dx >= 0 ? _page : _page - 1;
+    final index = _single
+        ? (book.dx >= backZone ? _page : -1)
+        : (book.dx >= 0 ? _page : _page - 1);
     final inside =
         book.dx.abs() < 1.04 && book.dy.abs() < kHalfPageHeight + 0.02;
     final next = inside &&
             index >= 0 &&
-            index < sheetCount &&
+            index < maxPage &&
             !_animations.containsKey(index)
         ? index
         : null;
@@ -296,14 +371,14 @@ class PaperBookController extends ChangeNotifier {
     if (_gesture != null && !holding) return false;
     final forward = direction > 0;
     final index = forward ? _page : _page - 1;
-    if (index < 0 || index >= sheetCount) return false;
+    if (index < 0 || index >= maxPage) return false;
     final sheet = sheets[index];
     _hover = null;
     sheet.directionTarget = forward ? 1 : -1;
     final held = _gesture;
     _curve(
       sheet,
-      Offset(0.9, holding && held != null
+      Offset(0.9, holding && held != null && held.decided
           ? sheets[held.index].angleTarget * -1.5
           : -0.25),
     );
@@ -317,7 +392,7 @@ class PaperBookController extends ChangeNotifier {
     _gesture = null;
     _hover = null;
     _animations.clear();
-    _page = page.clamp(0, sheetCount);
+    _page = page.clamp(0, maxPage);
     for (var i = 0; i < sheetCount; i++) {
       final s = sheets[i];
       s.progress = i < _page ? 1 : 0;
@@ -348,7 +423,7 @@ class PaperBookController extends ChangeNotifier {
     if (g == null || g.moved) return;
     g.held = true;
     _turn(g.forward ? 1 : -1, holding: true);
-    final more = g.forward ? _page < sheetCount : _page > 0;
+    final more = g.forward ? _page < maxPage : _page > 0;
     g.holdCountdown = more ? math.max(0.115, 0.24 / speed) : double.infinity;
   }
 
@@ -373,7 +448,7 @@ class PaperBookController extends ChangeNotifier {
     });
     done.forEach(_animations.remove);
 
-    if (g != null && !g.held && _gesture == g) {
+    if (g != null && !g.held && g.decided && _gesture == g) {
       final sheet = sheets[g.index];
       final next = damp(sheet.progress, g.target, dt, 0.12);
       g.speed = dt > 0 ? (next - sheet.progress) / dt : 0;

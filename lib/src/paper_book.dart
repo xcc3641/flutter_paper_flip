@@ -55,12 +55,16 @@ class PaperBookStyle {
   final double exposure;
 }
 
-/// A two-page book whose sheets curl softly when turned, rendered in 3D
-/// with flutter_scene.
+/// A book whose sheets curl softly when turned, rendered in 3D with
+/// flutter_scene.
 ///
-/// Sheet `i` prints `pages[2 * i]` on its front (seen on the right) and
-/// `pages[2 * i + 1]` on its back (seen on the left once turned). Drag a
-/// sheet to turn it, tap to turn one, hold to keep turning.
+/// With [PaperBookLayout.spread] (the default, for tablets and desktops)
+/// two pages show side by side: sheet `i` prints `pages[2 * i]` on its front
+/// (seen on the right) and `pages[2 * i + 1]` on its back (seen on the left
+/// once turned). With [PaperBookLayout.single] (phones) one page shows at a
+/// time: sheet `i` prints `pages[i]` and has a blank back.
+///
+/// Drag a sheet to turn it, tap to turn one, hold to keep turning.
 ///
 /// Requires Flutter GPU (see the package README).
 class PaperBook extends StatefulWidget {
@@ -76,6 +80,7 @@ class PaperBook extends StatefulWidget {
     this.style = const PaperBookStyle(),
     this.segmentsX = 64,
     this.segmentsY = 88,
+    this.layout = PaperBookLayout.spread,
     this.placeholder,
     this.onPageChanged,
   }) : images = null;
@@ -90,6 +95,7 @@ class PaperBook extends StatefulWidget {
     this.style = const PaperBookStyle(),
     this.segmentsX = 64,
     this.segmentsY = 88,
+    this.layout = PaperBookLayout.spread,
     this.placeholder,
     this.onPageChanged,
   }) : pages = null,
@@ -99,8 +105,12 @@ class PaperBook extends StatefulWidget {
   final List<Widget>? pages;
   final List<ui.Image>? images;
 
+  /// Two pages side by side, or one page at a time.
+  final PaperBookLayout layout;
+
   /// External controller; when null the widget owns one built from
-  /// [initialPage]. The controller's `sheetCount` must be `ceil(pages / 2)`.
+  /// [initialPage]. Its `layout` must match [layout] and its `sheetCount`
+  /// must be [sheetCountFor] the pages.
   final PaperBookController? controller;
 
   /// Sheets already turned when the book opens (ignored with [controller]).
@@ -124,6 +134,10 @@ class PaperBook extends StatefulWidget {
   final ValueChanged<int>? onPageChanged;
 
   int get _sideCount => pages?.length ?? images!.length;
+
+  /// Number of sheets [pageCount] pages make in [layout].
+  static int sheetCountFor(int pageCount, PaperBookLayout layout) =>
+      layout == PaperBookLayout.single ? pageCount : (pageCount + 1) ~/ 2;
 
   @override
   State<PaperBook> createState() => _PaperBookState();
@@ -161,14 +175,19 @@ class _PaperBookState extends State<PaperBook> {
   }
 
   void _bindController() {
-    final sheets = (widget._sideCount + 1) ~/ 2;
+    final sheets = PaperBook.sheetCountFor(widget._sideCount, widget.layout);
     if (widget.controller != null) {
       _controller = widget.controller!;
       assert(_controller.sheetCount == sheets,
           'controller.sheetCount must be $sheets');
+      assert(_controller.layout == widget.layout,
+          'controller.layout must be ${widget.layout}');
     } else {
-      _controller =
-          PaperBookController(sheetCount: sheets, initialPage: widget.initialPage);
+      _controller = PaperBookController(
+        sheetCount: sheets,
+        initialPage: widget.initialPage,
+        layout: widget.layout,
+      );
       _ownsController = true;
     }
     _lastPage = _controller.page;
@@ -215,14 +234,15 @@ class _PaperBookState extends State<PaperBook> {
     try {
       await Scene.initializeStaticResources();
       final style = widget.style;
-      final count = (sides.length + 1) ~/ 2;
+      final single = widget.layout == PaperBookLayout.single;
+      final count = PaperBook.sheetCountFor(sides.length, widget.layout);
       final textures = <(Texture2D, Texture2D)>[];
       for (var i = 0; i < count; i++) {
-        final front = sides[2 * i];
-        final hasBack = 2 * i + 1 < sides.length;
+        final front = single ? sides[i] : sides[2 * i];
+        final hasBack = !single && 2 * i + 1 < sides.length;
         final back = hasBack
             ? sides[2 * i + 1]
-            : blankSide(front.width, front.height, Colors.white);
+            : blankSide(front.width, front.height, const Color(0xFFFBF9F4));
         final (f, b) =
             composeSheetSides(front, back, showThrough: style.showThrough);
         if (!hasBack) back.dispose();
@@ -423,7 +443,11 @@ class _PaperBookState extends State<PaperBook> {
     return LayoutBuilder(builder: (context, box) {
       final size = box.biggest;
       final camera = _camera =
-          size.isEmpty ? null : BookCamera(size);
+          size.isEmpty
+              ? null
+              : (widget.layout == PaperBookLayout.single
+                  ? BookCamera(size, fill: 0.86, width: 1.12)
+                  : BookCamera(size));
       if (camera == null) return const SizedBox.shrink();
       return MouseRegion(
         onExit: (_) {

@@ -217,6 +217,97 @@ void main() {
     });
   });
 
+  group('single layout', () {
+    PaperBookController single({int sheets = 5, int page = 0}) =>
+        PaperBookController(
+            sheetCount: sheets, initialPage: page, layout: PaperBookLayout.single);
+
+    void tap(PaperBookController c, double x) {
+      expect(c.pointerDown(1, const Offset(300, 300), Offset(x, 0)), isTrue);
+      c.pointerUp(1);
+      settle(c);
+    }
+
+    void swipe(PaperBookController c, double fromX, double dxPixels) {
+      const start = Offset(300, 300);
+      expect(c.pointerDown(1, start, Offset(fromX, 0)), isTrue);
+      for (var i = 1; i <= 30; i++) {
+        final dx = dxPixels * i / 30;
+        c.pointerMove(1, start + Offset(dx, 0), Offset(fromX + dx / _ppu, 0),
+            pixelsPerUnit: _ppu);
+        c.tick(1 / 60);
+      }
+      c.pointerUp(1);
+      settle(c);
+    }
+
+    test('one sheet per page and the page stays centred', () {
+      expect(PaperBook.sheetCountFor(7, PaperBookLayout.single), 7);
+      expect(PaperBook.sheetCountFor(7, PaperBookLayout.spread), 4);
+      final c = single(page: 2);
+      expect(c.offsetX, -0.5);
+      c.turn(1);
+      settle(c);
+      expect(c.offsetX, -0.5);
+    });
+
+    test('taps turn forward on the right, back on the left third', () {
+      final c = single(page: 2);
+      tap(c, 0.8);
+      expect(c.page, 3);
+      tap(c, 0.1);
+      expect(c.page, 2);
+    });
+
+    test('the swipe direction picks the sheet, wherever it starts', () {
+      final c = single(page: 2);
+      swipe(c, 0.1, -250); // starts in the back zone, still goes forward
+      expect(c.page, 3);
+      expect(c.sheets[2].progress, 1);
+      swipe(c, 0.8, 250);
+      expect(c.page, 2);
+      expect(c.sheets[2].progress, 0);
+    });
+
+    test('a vertical wobble does not grab a sheet', () {
+      final c = single(page: 2);
+      const start = Offset(300, 300);
+      c.pointerDown(1, start, const Offset(0.8, 0));
+      c.pointerMove(1, start + const Offset(2, 40), const Offset(0.8, 0.1),
+          pixelsPerUnit: _ppu);
+      c.tick(1 / 60);
+      expect(c.sheets.every((s) => s.progress == 0 || s.progress == 1), isTrue);
+      c.pointerUp(1);
+      settle(c);
+      expect(c.page, 2);
+    });
+
+    test('the last page stays in view', () {
+      final c = single(sheets: 3, page: 1);
+      expect(c.maxPage, 2);
+      expect(c.turn(1), isTrue);
+      settle(c);
+      expect(c.turn(1), isFalse);
+      tap(c, 0.8);
+      swipe(c, 0.8, -250);
+      expect(c.page, 2);
+      expect(c.sheets[2].progress, 0);
+      c.jumpTo(9);
+      expect(c.page, 2);
+    });
+
+    test('holding the left third keeps turning back', () {
+      final c = single(sheets: 10, page: 8);
+      c.pointerDown(1, const Offset(300, 300), const Offset(0.1, 0));
+      for (var i = 0; i < 60; i++) {
+        c.tick(1 / 60);
+      }
+      c.pointerUp(1);
+      settle(c);
+      expect(c.page, lessThan(6));
+    });
+  });
+
   group('BookCamera', () {
     test('maps the view centre to the spine and edges to the view extent', () {
       final cam = BookCamera(const Size(800, 400));
