@@ -1,3 +1,9 @@
+## 0.1.1
+
+* Without Flutter GPU (flag missing, Impeller off, widget tests) the book no
+  longer throws: it shows the live pages flat and changes page without a turn
+  animation. Gestures, the controller and the forward gate keep working.
+
 ## 0.1.0
 
 First release.

@@ -226,16 +226,23 @@ class _SheetRender {
   double lastZ = double.nan;
 }
 
-class _PaperBookState extends State<PaperBook>
-    with SingleTickerProviderStateMixin {
+class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   late PaperBookController _controller;
   bool _ownsController = false;
   StreamSubscription<int?>? _invalidations;
   int _lastPage = 0;
 
-  final SceneViewController _view = SceneViewController();
-  final Scene _scene = Scene();
-  final Node _book = Node(name: 'book');
+  late final SceneViewController _view = SceneViewController();
+  late final Scene _scene;
+  late final Node _book = Node(name: 'book');
+
+  // Without Flutter GPU nothing can draw the turning sheets: the book then
+  // shows its pages flat and changes page without a turn.
+  static bool _gpuMissing = false;
+  bool _flat = false;
+  Ticker? _flatTicker;
+  Duration _flatLast = Duration.zero;
+  double _flatOffsetX = 0;
   bool _lit = false;
   final List<_SheetRender> _sheets = [];
   List<(Texture2D, Texture2D)?> _textures = [];
@@ -289,8 +296,24 @@ class _PaperBookState extends State<PaperBook>
   @override
   void initState() {
     super.initState();
+    _flat = !_createScene();
     _bindController();
     _resetPages();
+  }
+
+  bool _createScene() {
+    if (_gpuMissing) return false;
+    try {
+      _scene = Scene();
+      return true;
+    } catch (error) {
+      _gpuMissing = true;
+      debugPrint(
+        'flutter_paper_flip: Flutter GPU is unavailable, so pages change '
+        'without a turn. ($error)',
+      );
+      return false;
+    }
   }
 
   void _bindController() {
@@ -370,6 +393,7 @@ class _PaperBookState extends State<PaperBook>
   void dispose() {
     _unbindController();
     _pumpTimer?.cancel();
+    _flatTicker?.dispose();
     _fade.dispose();
     super.dispose();
   }
@@ -385,6 +409,16 @@ class _PaperBookState extends State<PaperBook>
   }
 
   void _wake() {
+    if (_flat) {
+      if (!mounted) return;
+      final ticker = _flatTicker ??= createTicker(_onFlatTick);
+      if (!ticker.isActive) {
+        _flatLast = Duration.zero;
+        ticker.start();
+      }
+      _updateLive();
+      return;
+    }
     if (!_animating && mounted && _ready) setState(() => _animating = true);
     if (_view.isAttached) _view.requestFrame();
     _updateLive();
@@ -433,6 +467,7 @@ class _PaperBookState extends State<PaperBook>
   void _configure(BookCamera camera) {
     _camera = camera;
     _controller.pageAspect = camera.pageAspect;
+    if (_flat) return;
     final size = camera.pageSize;
     final built = _builtFor;
     if (built != null &&
@@ -483,7 +518,7 @@ class _PaperBookState extends State<PaperBook>
   }
 
   void _schedulePump() {
-    if (_pumping || !_live) return;
+    if (_pumping || !_live || _flat) return;
     scheduleMicrotask(_pump);
   }
 
@@ -837,6 +872,17 @@ class _PaperBookState extends State<PaperBook>
     _updateLive();
   }
 
+  /// Stands in for the scene view's tick while the book is flat.
+  void _onFlatTick(Duration elapsed) {
+    final dt = (elapsed - _flatLast).inMicroseconds / 1e6;
+    _flatLast = elapsed;
+    if (!_controller.tick(dt)) _flatTicker?.stop();
+    if (_controller.offsetX != _flatOffsetX) {
+      setState(() => _flatOffsetX = _controller.offsetX);
+    }
+    _updateLive();
+  }
+
   // ── live pages ──────────────────────────────────────────────────────
 
   bool get _busy => !_controller.isResting;
@@ -844,7 +890,14 @@ class _PaperBookState extends State<PaperBook>
   /// Shows the live pages while the book rests, and keeps them up while a
   /// turn waits for a fresh snapshot of them.
   void _updateLive() {
-    if (!_live || !mounted) return;
+    if (!mounted) return;
+    if (_flat) {
+      if (_livePage != _controller.page) {
+        setState(() => _livePage = _controller.page);
+      }
+      return;
+    }
+    if (!_live) return;
     final tracker = _tracker!;
     final busy = _ready && _busy;
     // A page that never stops repainting (say, an animation) is never clean:
@@ -895,7 +948,7 @@ class _PaperBookState extends State<PaperBook>
       rect = camera.project(
         _bookRectOf(i),
         offsetX: _controller.offsetX,
-        z: _controller.poseOf(_sheetOf(i)).z,
+        z: _flat ? 0 : _controller.poseOf(_sheetOf(i)).z,
       );
       scale = rect.width / size.width;
     }
@@ -935,13 +988,25 @@ class _PaperBookState extends State<PaperBook>
     );
   }
 
+  /// Page [i] of an image book, drawn flat.
+  Widget _flatImage(int i, BookCamera camera) => Positioned.fromRect(
+    key: ValueKey(i),
+    rect: camera.project(_bookRectOf(i), offsetX: _controller.offsetX),
+    child: ClipRRect(
+      borderRadius: _radiusOf(i),
+      child: RawImage(image: widget.images![i], fit: BoxFit.fill),
+    ),
+  );
+
   // ── input ───────────────────────────────────────────────────────────
 
   Offset _toBook(Offset local) =>
       _camera!.toBook(local, offsetX: _controller.offsetX);
 
   bool _accepts(Offset local) =>
-      _ready && _camera != null && _controller.contains(_toBook(local));
+      (_ready || _flat) &&
+      _camera != null &&
+      _controller.contains(_toBook(local));
 
   void _dragStart(int pointer, Offset down, Offset local) {
     if (!_controller.pointerDown(pointer, down, _toBook(down))) return;
@@ -988,7 +1053,7 @@ class _PaperBookState extends State<PaperBook>
   }
 
   void _hover(PointerHoverEvent e) {
-    if (_camera == null || !_ready) return;
+    if (_camera == null || !(_ready || _flat)) return;
     _controller.hover(_toBook(e.localPosition));
     _wake();
   }
@@ -1034,7 +1099,7 @@ class _PaperBookState extends State<PaperBook>
                   (style.background.a >= 1
                       ? ColoredBox(color: style.background)
                       : const SizedBox.expand()));
-        final shown = _live && (_showLive || !_fade.isDismissed)
+        final shown = (_live || _flat) && (_showLive || !_fade.isDismissed)
             ? _pagesAt(_livePage)
             : const <int>[];
         Widget book = RawGestureDetector(
@@ -1059,7 +1124,9 @@ class _PaperBookState extends State<PaperBook>
               Positioned.fill(child: view),
               if (_live)
                 for (var i = 0; i < widget.pages!.length; i++)
-                  _host(i, camera, shown.contains(i)),
+                  _host(i, camera, shown.contains(i))
+              else if (_flat)
+                for (final i in shown) _flatImage(i, camera),
             ],
           ),
         );

@@ -45,6 +45,8 @@ Pixel 8 Pro 实录：拖动翻页、拖回、点击前进、点击后退、按�
 | iOS | `ios/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
 | Android | `AndroidManifest.xml` 的 `<application>` 内 | `<meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />` |
 
+Flutter GPU 起不来的环境（没加开关、Impeller 关闭、widget 测试）书仍然可用：直接显示实时页面，翻页没有动画、直接切换，并在调试输出里提示一次。
+
 ## 安装
 
 ```yaml

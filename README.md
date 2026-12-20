@@ -46,6 +46,8 @@ Recorded on a Pixel 8 Pro: drag, drag back, tap forward, tap back, hold to keep 
 | iOS | `ios/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
 | Android | `AndroidManifest.xml`, inside `<application>` | `<meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true" />` |
 
+Where Flutter GPU cannot start (the flag is missing, Impeller is off, or in widget tests) the book still works: it shows the live pages and changes page without a turn animation. A debug message says so once.
+
 ## Install
 
 ```yaml
