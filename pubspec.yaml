@@ -1,0 +1,19 @@
+name: flutter_paper_flip
+description: Soft, curling page turns for a two-page book, rendered in 3D with flutter_scene (Flutter GPU), with realtime lighting and shadows.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.7
+  flutter: ">=3.47.6"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: ^0.25.1
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

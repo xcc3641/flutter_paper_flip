@@ -1,0 +1,10 @@
+/// Soft, curling page turns for a two-page book, rendered in 3D with
+/// flutter_scene.
+library;
+
+export 'src/book_camera.dart' show BookCamera;
+export 'src/paper_book.dart' show PaperBook, PaperBookStyle;
+export 'src/paper_book_controller.dart'
+    show PaperBookController, SheetPose, SheetState, sheetPose, releaseCurve, damp;
+export 'src/paper_curl.dart'
+    show CurlParams, PaperGrid, paperPoint, spineLift, kPageAspect, kHalfPageHeight;
