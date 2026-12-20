@@ -1,0 +1,25 @@
+# .pubignore replaces .gitignore in this directory, so its rules are repeated.
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+*.iml
+*.ipr
+*.iws
+.idea/
+/pubspec.lock
+**/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+/build/
+/coverage/
+
+# Demo gifs and screenshots live on GitHub; pub.dev resolves README links
+# through the repository field.
+/doc/

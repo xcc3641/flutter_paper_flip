@@ -1,25 +1,24 @@
-## Unreleased
-
-* Live pages: at rest the page in view is the real widget (scrolls, taps,
-  overlays); 3D snapshots are used only while a sheet moves, and are
-  retaken after the page repaints or on `controller.invalidate`.
-* Forward gate: `canTurnForward` / `onForwardBlocked`. A refused turn lifts
-  at most 22% and springs back.
-* Gesture arena: the book claims horizontal drags only, so vertical scrolls
-  and taps inside a page keep working. `pressToTurn` turns tap and hold off.
-* `pageRect`, per-corner `PaperBookStyle.borderRadius`, `paperColor` and a
-  transparent `background`.
-* `controller.animateTo`, and `onPageChanged` now reports the direction.
-* Breaking: `pageSize` is gone (pages are laid out at the `pageRect` size).
-
 ## 0.1.0
 
-* First replica of the soft desktop page curl: CPU-deformed sheets in
-  flutter_scene, drag / tap / hold-to-repeat turns, velocity-aware release,
-  PBR lighting and a shadow-casting key light.
-* `PaperBookLayout.single`: one page bound at the left spine for phones,
-  next to the two-page `spread` for tablets.
-* Lower GPU memory and frame cost: render target at texture density,
-  shared blank backs in single layout, 1024² shadow map, buried sheets
-  skipped, precomputed curl terms. `PaperBookStyle.renderScale` and
-  `antiAliasing`.
+First release.
+
+* Soft paper page curl rendered in real 3D with flutter_scene: CPU-deformed
+  sheets curling around a moving cylinder, PBR lighting, a shadow-casting
+  key light, spine lift and a faint ripple.
+* Two layouts: `PaperBookLayout.single` binds one page at the left spine
+  (phones), `PaperBookLayout.spread` shows two facing pages (tablets).
+* Hands-on turning: drag with velocity-aware release, tap to turn, hold to
+  keep turning. `PaperBookController` drives it from code with `turn`,
+  `animateTo` and `jumpTo`. `onPageChanged` reports the page and direction.
+* Live pages: at rest the page in view is the real widget (it scrolls, takes
+  taps, hosts overlays). 3D snapshots are used only while a sheet moves, and
+  are retaken after the page repaints or on `controller.invalidate`.
+* Gesture arbitration: the book claims horizontal drags only, so vertical
+  scrolls and taps inside a page keep working. `pressToTurn` turns tap and
+  hold turning off.
+* Forward gate: `canTurnForward` / `onForwardBlocked`. A refused turn lifts at
+  most 22% and springs back.
+* Page area and look: `pageRect`, per-corner `PaperBookStyle.borderRadius`,
+  `paperColor`, a transparent `background`, and render quality controls
+  (`renderScale`, `antiAliasing`, shadow settings).
+* `PaperBook.images` for pages you already have as `ui.Image`s.
