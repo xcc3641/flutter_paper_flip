@@ -2,6 +2,8 @@
 
 * `PaperBook.warmUp` compiles a book's shaders ahead of time, so its first
   frame does not stall.
+* Pages one turn away keep their tickers running off screen, so their images
+  load and their entrance animations end before a turn shows them.
 
 ## 0.1.1
 

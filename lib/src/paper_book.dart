@@ -1010,7 +1010,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     }
   }
 
-  Widget _host(int i, BookCamera camera, bool shown) {
+  Widget _host(int i, BookCamera camera, bool shown, bool near) {
     final interactive = shown && _showLive;
     final size = camera.pageSize;
     var rect = Rect.fromLTWH(-size.width - 100, 0, size.width, size.height);
@@ -1035,7 +1035,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
         child: IgnorePointer(
           ignoring: !interactive,
           child: TickerMode(
-            enabled: shown,
+            enabled: shown || near,
             child: FadeTransition(
               opacity: shown ? _fade : kAlwaysCompleteAnimation,
               child: SnapshotBoundary(
@@ -1173,6 +1173,11 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
         final shown = (_live || _flat) && (_showLive || !_fade.isDismissed)
             ? _pagesAt(_livePage)
             : const <int>[];
+        // Pages one turn away keep animating, so their images load and their
+        // entrance animations end before a turn shows their snapshot.
+        final near = _live
+            ? {..._pagesAt(_livePage - 1), ..._pagesAt(_livePage + 1)}
+            : const <int>{};
         Widget book = RawGestureDetector(
           behavior: HitTestBehavior.opaque,
           gestures: {
@@ -1195,7 +1200,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
               Positioned.fill(child: view),
               if (_live)
                 for (var i = 0; i < widget.pages!.length; i++)
-                  _host(i, camera, shown.contains(i))
+                  _host(i, camera, shown.contains(i), near.contains(i))
               else if (_flat)
                 for (final i in shown) _flatImage(i, camera),
             ],

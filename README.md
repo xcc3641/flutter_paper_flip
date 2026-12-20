@@ -92,7 +92,7 @@ controller.invalidate(3); // retake page 3's snapshot (no argument: all pages)
 
 ### Live pages
 
-Page widgets are laid out at the page size and stay mounted. The ones in view are interactive, and the others are kept off screen with their tickers paused. The book retakes a page's snapshot by itself after the page repaints or a scroll ends, once the page has been quiet for 250 ms. If the page changes in a way that does not repaint it, call `controller.invalidate(page)`.
+Page widgets are laid out at the page size and stay mounted. The ones in view are interactive, and the others are kept off screen. Pages one turn away keep animating there, so their images load and their entrance animations end before a turn shows them; pages further away have their tickers paused. The book retakes a page's snapshot by itself after the page repaints or a scroll ends, once the page has been quiet for 250 ms. If the page changes in a way that does not repaint it, call `controller.invalidate(page)`.
 
 Use `pressToTurn: false` when pages are full of tappable content and only dragging should turn. With the default `true`, a tap that no widget inside the page takes turns the page, and holding still keeps turning.
 
