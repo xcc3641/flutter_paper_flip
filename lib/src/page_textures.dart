@@ -87,6 +87,74 @@ ui.Image _finish(ui.PictureRecorder recorder, int width, int height) {
   return image;
 }
 
+/// Shows [child] on the live page but leaves it out of the snapshot the page
+/// turns with, so it does not ride on the sheet. For hints and other chrome
+/// laid over a page, such as a scroll cue that keeps animating.
+class PaperBookLiveOnly extends StatelessWidget {
+  const PaperBookLiveOnly({super.key, this.child});
+
+  final Widget? child;
+
+  // The boundary keeps the child's repaints off the page: what the snapshot
+  // leaves out must not make the page look changed.
+  @override
+  Widget build(BuildContext context) =>
+      _LiveOnly(child: RepaintBoundary(child: child));
+}
+
+class _LiveOnly extends SingleChildRenderObjectWidget {
+  const _LiveOnly({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLiveOnly();
+}
+
+class _RenderLiveOnly extends RenderProxyBox {
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) {
+      layer = null;
+      return;
+    }
+    final own = (layer as _LiveOnlyLayer?) ?? _LiveOnlyLayer();
+    layer = own;
+    context.pushLayer(own, super.paint, offset);
+  }
+}
+
+/// Skipped while a snapshot's scene is built. It is added to every scene
+/// anew (never retained), so the screen and a snapshot each get their own.
+class _LiveOnlyLayer extends ContainerLayer {
+  static bool snapshotting = false;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    if (snapshotting) return;
+    addChildrenToScene(builder);
+  }
+}
+
+/// A picture of [boundary] without its [PaperBookLiveOnly] parts.
+Future<ui.Image> snapshotBoundary(
+  RenderRepaintBoundary boundary,
+  double pixelRatio,
+) {
+  // toImage builds its scene before its first await, so the flag only has
+  // to hold for the call itself.
+  _LiveOnlyLayer.snapshotting = true;
+  try {
+    return boundary.toImage(pixelRatio: pixelRatio);
+  } finally {
+    _LiveOnlyLayer.snapshotting = false;
+  }
+}
+
 /// A [RepaintBoundary] that reports each time it paints, so the book knows
 /// the page's snapshot may be stale.
 class SnapshotBoundary extends SingleChildRenderObjectWidget {
@@ -114,5 +182,33 @@ class RenderSnapshotBoundary extends RenderRepaintBoundary {
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
     onPaint();
+  }
+
+  /// Identifies what a snapshot would show. It differs once anything under
+  /// this boundary has changed, also what changes without this boundary
+  /// painting again: a boundary of its own that repaints, a layer that only
+  /// moves or fades. Null while a texture or platform view is among them,
+  /// whose frames arrive without any repaint.
+  int? get contentStamp {
+    var stamp = 0;
+    final pending = <Layer?>[layer];
+    while (pending.isNotEmpty) {
+      final node = pending.removeLast();
+      if (node == null || node is _LiveOnlyLayer) continue;
+      if (node is TextureLayer || node is PlatformViewLayer) return null;
+      if (node is PictureLayer) {
+        stamp = Object.hash(stamp, identityHashCode(node.picture));
+        continue;
+      }
+      if (node is OffsetLayer) stamp = Object.hash(stamp, node.offset);
+      if (node is OpacityLayer) stamp = Object.hash(stamp, node.alpha);
+      if (node is TransformLayer) stamp = Object.hash(stamp, node.transform);
+      if (node is ContainerLayer) {
+        for (var c = node.firstChild; c != null; c = c.nextSibling) {
+          pending.add(c);
+        }
+      }
+    }
+    return stamp;
   }
 }

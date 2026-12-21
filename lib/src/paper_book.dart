@@ -437,6 +437,15 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   final Set<int> _grabbed = {};
   bool _interacting = false;
   bool _pumping = false;
+  // What each page showed when its snapshot was taken, and when each sheet
+  // was last captured.
+  List<int?> _stamps = [];
+  List<double> _shotAt = [];
+  bool _watching = false;
+  // Pages whose animations run: the ones near the open page while the book
+  // rests, only the ones in view while it turns.
+  Set<int> _ticking = const {};
+
   Timer? _pumpTimer;
   bool _showLive = true;
   int _livePage = 0;
@@ -529,6 +538,8 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     final n = widget.pages!.length;
     if (_keys.length != n) _keys = List.generate(n, (_) => GlobalKey());
     _tracker = SnapshotTracker(_sheetCount);
+    _stamps = List.filled(n, null);
+    _shotAt = List.filled(_sheetCount, 0);
     _urgent.clear();
     _grabbed.clear();
     _interacting = false;
@@ -687,6 +698,61 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     scheduleMicrotask(_pump);
   }
 
+  /// Whether the reader can see [sheet] while the book turns: a sheet in
+  /// the air, the top of a pile, or the one under a top that is lifted.
+  bool _inView(int sheet) {
+    final c = _controller;
+    if (c.isActive(sheet)) return true;
+    if (_single && sheet < c.page) return false;
+    final depth = c.pileDepth(sheet);
+    if (depth == 0) return true;
+    return depth == 1 && c.isActive(sheet < c.page ? sheet + 1 : sheet - 1);
+  }
+
+  List<int> _sidesOf(int sheet) => _single
+      ? [sheet]
+      : [2 * sheet, if (2 * sheet + 1 < widget._sideCount) 2 * sheet + 1];
+
+  int? _stampOf(int page) {
+    final object = _keys[page].currentContext?.findRenderObject();
+    return object is RenderSnapshotBoundary ? object.contentStamp : null;
+  }
+
+  /// Marks the [sheets] stale whose pages no longer show what their
+  /// snapshots do. A page repainting reports itself; this also finds what
+  /// changes without that, such as an animation with a layer of its own.
+  void _noteChanges(Iterable<int> sheets) {
+    final tracker = _tracker!;
+    var changed = false;
+    for (final sheet in sheets) {
+      final stale = _sidesOf(sheet).any((page) {
+        final stamp = _stampOf(page);
+        return stamp == null || stamp != _stamps[page];
+      });
+      if (!stale) continue;
+      tracker.markDirty(sheet, _now);
+      changed = true;
+    }
+    if (changed) _schedulePump();
+  }
+
+  /// While the book turns, looks after every frame for sheets in view whose
+  /// pages changed, so their textures follow the pages. It only rides on
+  /// frames something else asked for: with nothing moving, nothing changes.
+  void _watch() {
+    if (_watching) return;
+    _watching = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _watching = false;
+      if (!mounted || !_interacting || _tracker == null) return;
+      _noteChanges([
+        for (var sheet = 0; sheet < _sheetCount; sheet++)
+          if (_inView(sheet)) sheet,
+      ]);
+      _watch();
+    });
+  }
+
   Future<void> _pump() async {
     if (_pumping || !mounted || !_live) return;
     _pumping = true;
@@ -694,16 +760,21 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
       while (mounted && _camera != null) {
         final tracker = _tracker!;
         final generation = _generation;
-        // Background captures wait until the book rests; urgent ones (the
-        // page under the reader's finger) and the first ones do not.
+        // Background captures wait until the book rests and the page is
+        // quiet. While it turns, only the sheets the reader sees (and the
+        // urgent ones) are captured, right away and the longest waiting
+        // first, so their textures keep up with pages that move.
         final resting = !_ready || !_busy;
         final order = resting
             ? _captureOrder()
-            : _captureOrder().where(_urgent.contains).toList();
+            : ([
+                for (var s = 0; s < _sheetCount; s++)
+                  if (_urgent.contains(s) || _inView(s)) s,
+              ]..sort((a, b) => _shotAt[a].compareTo(_shotAt[b])));
         final sheet = tracker.take(
           order,
           _now,
-          urgent: _ready ? _urgent : order.toSet(),
+          urgent: _ready && resting ? _urgent : order.toSet(),
         );
         if (sheet == null) {
           if (!tracker.allClean) {
@@ -738,12 +809,18 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
       final backPage = _single || 2 * sheet + 1 >= widget._sideCount
           ? null
           : 2 * sheet + 1;
+      final stamps = [for (final page in _sidesOf(sheet)) _stampOf(page)];
       final front = await _snapshot(frontPage);
       if (front == null) return false;
       final back = backPage == null ? null : await _snapshot(backPage);
       final textures = await _sheetTextures(front, back);
       if (!mounted || generation != _generation) return false;
       _setTextures(sheet, textures);
+      final sides = _sidesOf(sheet);
+      for (var i = 0; i < sides.length; i++) {
+        _stamps[sides[i]] = stamps[i];
+      }
+      _shotAt[sheet] = _now;
       return true;
     } catch (error, stack) {
       FlutterError.reportError(
@@ -761,7 +838,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   Future<ui.Image?> _snapshot(int page) async {
     final object = _keys[page].currentContext?.findRenderObject();
     if (object is! RenderRepaintBoundary || !object.attached) return null;
-    return object.toImage(pixelRatio: _density);
+    return snapshotBoundary(object, _density);
   }
 
   /// Textures for a sheet from its printed sides; disposes the images.
@@ -1004,16 +1081,17 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
       if (_livePage != _controller.page) {
         setState(() => _livePage = _controller.page);
       }
+      if (_live) _tick(_nearPages());
       return;
     }
     if (!_live) return;
     final tracker = _tracker!;
     final busy = _ready && _busy;
     // A page that never stops repainting (say, an animation) is never clean:
-    // one capture taken for this interaction is fresh enough.
+    // one capture taken for this interaction is fresh enough. Nor does a
+    // page that changes once the turn began bring the live pages back: the
+    // snapshot the turn began with stays until the book rests.
     bool fresh(int sheet) => tracker.isClean(sheet) || _grabbed.contains(sheet);
-    final overlay = _pagesAt(_livePage).map(_sheetOf);
-    final ready = overlay.every(fresh);
     if (!busy) {
       _interacting = false;
       _grabbed.clear();
@@ -1022,16 +1100,34 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
       // Capture what the reader is about to see first: the pages in view and
       // the ones a turn reveals.
       final p = _livePage;
-      for (final page in [
-        ..._pagesAt(p),
-        ..._pagesAt(p - 1),
-        ..._pagesAt(p + 1),
-      ]) {
-        final sheet = _sheetOf(page);
-        if (!fresh(sheet)) _urgent.add(sheet);
+      final sheets = {
+        for (final page in [
+          ..._pagesAt(p),
+          ..._pagesAt(p - 1),
+          ..._pagesAt(p + 1),
+        ])
+          _sheetOf(page),
+      };
+      _noteChanges(sheets);
+      for (final sheet in sheets) {
+        if (fresh(sheet)) {
+          _grabbed.add(sheet);
+        } else {
+          _urgent.add(sheet);
+        }
       }
       _schedulePump();
+      _watch();
     }
+    final ready = _pagesAt(_livePage).map(_sheetOf).every(fresh);
+    _tick(
+      busy
+          ? {
+              for (var sheet = 0; sheet < _sheetCount; sheet++)
+                if (_inView(sheet)) ..._sidesOf(sheet),
+            }
+          : _nearPages(),
+    );
     final show = !busy || !ready;
     if (show == _showLive) return;
     final turned = show && _livePage != _controller.page;
@@ -1048,7 +1144,16 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     }
   }
 
-  Widget _host(int i, BookCamera camera, bool shown, bool near) {
+  Set<int> _nearPages() => {
+    for (final turns in const [-2, -1, 0, 1, 2])
+      ..._pagesAt(_controller.page + turns),
+  };
+
+  void _tick(Set<int> pages) {
+    if (!setEquals(pages, _ticking)) setState(() => _ticking = pages);
+  }
+
+  Widget _host(int i, BookCamera camera, bool shown) {
     final interactive = shown && _showLive;
     final size = camera.pageSize;
     var rect = Rect.fromLTWH(-size.width - 100, 0, size.width, size.height);
@@ -1072,8 +1177,12 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
         alignment: Alignment.topLeft,
         child: IgnorePointer(
           ignoring: !interactive,
+          // Pages up to two turns away keep animating while the book rests:
+          // their images load and their entrance animations end out of
+          // sight, so a page is ready when a turn shows it. While it turns,
+          // only the pages in view do, and their textures follow them.
           child: TickerMode(
-            enabled: shown || near,
+            enabled: shown || _ticking.contains(i),
             child: FadeTransition(
               opacity: shown ? _fade : kAlwaysCompleteAnimation,
               child: SnapshotBoundary(
@@ -1211,11 +1320,6 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
         final shown = (_live || _flat) && (_showLive || !_fade.isDismissed)
             ? _pagesAt(_livePage)
             : const <int>[];
-        // Pages one turn away keep animating, so their images load and their
-        // entrance animations end before a turn shows their snapshot.
-        final near = _live
-            ? {..._pagesAt(_livePage - 1), ..._pagesAt(_livePage + 1)}
-            : const <int>{};
         Widget book = RawGestureDetector(
           behavior: HitTestBehavior.opaque,
           gestures: {
@@ -1238,7 +1342,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
               Positioned.fill(child: view),
               if (_live)
                 for (var i = 0; i < widget.pages!.length; i++)
-                  _host(i, camera, shown.contains(i), near.contains(i))
+                  _host(i, camera, shown.contains(i))
               else if (_flat)
                 for (final i in shown) _flatImage(i, camera),
             ],

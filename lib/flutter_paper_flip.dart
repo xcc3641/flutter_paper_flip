@@ -5,6 +5,7 @@ library;
 export 'package:flutter_scene/scene.dart' show AntiAliasingMode;
 
 export 'src/book_camera.dart' show BookCamera;
+export 'src/page_textures.dart' show PaperBookLiveOnly;
 export 'src/paper_book.dart'
     show PaperBook, PaperBookPageChanged, PaperBookStyle;
 export 'src/paper_book_controller.dart'
