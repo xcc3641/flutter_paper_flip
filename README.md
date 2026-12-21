@@ -52,8 +52,10 @@ Where Flutter GPU cannot start (the flag is missing, Impeller is off, or in widg
 
 ```yaml
 dependencies:
-  flutter_paper_flip:
-    path: ../flutter_paper_flip # not on pub.dev yet
+  flutter_paper_flip: # not on pub.dev yet
+    git:
+      url: https://github.com/xcc3641/flutter_paper_flip.git
+      ref: main # pin a commit hash for reproducible builds
 ```
 
 ## Usage
@@ -88,11 +90,12 @@ controller.animateTo(5); // several pages with one visible turn
 controller.jumpTo(0);    // no animation
 controller.page;         // pages turned so far (a ChangeNotifier)
 controller.invalidate(3); // retake page 3's snapshot (no argument: all pages)
+controller.lift;          // 0 flat to 1 upright (a ValueListenable): fade a toolbar with it
 ```
 
 ### Live pages
 
-Page widgets are laid out at the page size and stay mounted. The ones in view are interactive, and the others are kept off screen. Pages one turn away keep animating there, so their images load and their entrance animations end before a turn shows them; pages further away have their tickers paused. The book retakes a page's snapshot by itself after the page repaints or a scroll ends, once the page has been quiet for 250 ms. If the page changes in a way that does not repaint it, call `controller.invalidate(page)`.
+Page widgets are laid out at the page size and stay mounted. The ones in view are interactive, and the others are kept off screen. Pages up to two turns away keep animating there, so their images load and their entrance animations end before a turn shows them; pages further away have their tickers paused. A page that changes while a sheet is turning does not interrupt the turn: the sheets in view take a fresh snapshot and the turn goes on, so an animation keeps moving on the paper. The book retakes a page's snapshot by itself after the page repaints or a scroll ends, once the page has been quiet for 250 ms. If the page changes in a way that does not repaint it, call `controller.invalidate(page)`. Wrap a part of a page in `PaperBookLiveOnly` to keep it out of the snapshots: a scroll cue, or a button that should not turn with the paper.
 
 Use `pressToTurn: false` when pages are full of tappable content and only dragging should turn. With the default `true`, a tap that no widget inside the page takes turns the page, and holding still keeps turning.
 
@@ -147,36 +150,37 @@ await PaperBook.warmUp(style: myStyle);
 
 ## Performance and memory
 
-Measured on a Pixel 8 Pro (120 Hz screen) with a profile build of the example, which has 20 pages of 300 × 413 logical size:
+Measured with profile builds on 120 Hz phones:
 
-| | Single | Spread |
-| --- | --- | --- |
-| Frame rate while turning | ~110–120 fps | ~110–120 fps |
-| UI thread build p50 / p90 | 2.8 / 6.5 ms | 2.6 / 6.0 ms |
-| Raster p50 / p90 | 1.9 / 9 ms | 1.9 / 9 ms |
-| GPU memory (`GL mtrack`) | 270 MB | 240 MB |
-| Total PSS | 566 MB | 535 MB |
+| | |
+| --- | --- |
+| Frame rate while turning | 120 fps, quick back-and-forth flicks included (iPhone 13 Pro, a full-screen single-layout book at `pixelRatio` 2) |
+| GPU memory (`GL mtrack`) | 270 MB single, 240 MB spread (Pixel 8 Pro, the example's 20 pages of 300 × 413, an earlier release) |
+| Total PSS | 566 MB single, 535 MB spread (same run) |
+
+The frame rate counts only frames the scene rendered. When the GPU falls behind, flutter_scene shows its previous image again and Flutter's frame timings still count that frame, so a plain FPS reading runs high: subtract `Scene.pacedFrameCount`.
 
 What costs what:
 
-- **Page textures**: each page costs about `width × height × pixelRatio² × 4 × 1.33` bytes, or about 3.5 MB at 300 × 413 and `pixelRatio` 2. Every texture stays on the GPU for the life of the book.
-- **3D render target**: drawn at the same density as the textures (`pixelRatio`, by default the device ratio capped at 2), with 4× MSAA. `PaperBookStyle.renderScale` scales it further.
-- **Shadow map**: 1024² by default (`shadowMapResolution`).
-- **CPU per frame**: about 1 ms to deform each moving sheet. Only the top two sheets of each pile, plus sheets in motion, are drawn.
+- **Page textures**: each page costs about `width × height × pixelRatio² × 4` bytes, or about 2 MB at 300 × 413 and `pixelRatio` 2; the spread layout keeps mipmaps, a third more. Every texture stays on the GPU for the life of the book. In the single layout on iOS and macOS a snapshot becomes a texture without a copy; elsewhere it is read back and uploaded.
+- **3D render target**: drawn at the same density as the textures (`pixelRatio`, by default the device ratio capped at 2), with 4× MSAA. `PaperBookStyle.renderScale` scales it further. The work per frame grows with `pixelRatio²`: an iPhone 13 Pro turns at 120 fps at 2 and at 30 to 60 fps at 3.
+- **Shadows**: a 1024² map by default (`shadowMapResolution`), softened by `shadowFilter`. The default filter is cheap. flutter_scene's own default, `rotatedPoisson`, looks much the same on paper and turned at about 93 fps in the measurement above.
+- **CPU per frame**: about 1 ms to deform each moving sheet. Only sheets in motion and the top two of each pile are drawn; with live pages, the second only while the top one is lifted.
 
 To spend less: use fewer or smaller pages, a lower `pixelRatio`, `renderScale` < 1, or `shadows: false`.
 
 ## Limitations
 
-- While a sheet moves, its pages are snapshots: animations inside a page pause during the turn, and the 3D paper is lit, so it is a shade off the live page (the two cross-fade).
-- Pages are snapshotted only once they have been quiet for 250 ms, so a page that animates nonstop turns with the snapshot taken when the turn starts.
+- While a sheet moves, its pages are snapshots. A page that keeps changing is snapshotted again as the turn goes on, so an animation moves on the paper in steps rather than every frame. The 3D paper is lit, so it is a shade off the live page (the two cross-fade).
 - The single layout uses the same cylindrical curl as the spread. It does not yet do the cone-shaped curl of paper.design's mobile version.
-- Verified on Android (Pixel 8 Pro). iOS has not been run yet.
+- Run on iOS (iPhone 13 Pro, 0.1.3) and on Android (Pixel 8 Pro, earlier releases).
 
 ## Notes on flutter_scene (0.25.1)
 
 - `SceneView` in `SceneRenderMode.onDemand` passes `deltaSeconds == 0` to `onTick` and renders only a few frames per wake. Calling `requestFrame` from inside `onTick` does not extend that. This package times its own frames and switches to `continuous` while animating.
 - Directional shadows work, but depth/normal biases below about 0.02 produce acne on near-flat paper. With the default 0.02 bias, resting sheets in a pile do not shadow each other; only moving sheets do.
+- `DirectionalLight.shadowFilter` defaults to `rotatedPoisson`, which costs most of a 120 Hz frame on a phone at full screen. This package defaults to `bilinearPcf`.
+- Opaque meshes are drawn in material order, not front to back. This package sets `Node.renderOrder` so nearer sheets are drawn first and the ones behind fail the depth test before they are shaded.
 - Sheets are deformed on the CPU and streamed with `GeometryStorage.updatable`. A `.fmat` vertex shader could move this work to the GPU.
 
 ## Example

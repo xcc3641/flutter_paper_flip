@@ -51,8 +51,10 @@ Flutter GPU 起不来的环境（没加开关、Impeller 关闭、widget 测试�
 
 ```yaml
 dependencies:
-  flutter_paper_flip:
-    path: ../flutter_paper_flip # 尚未发布到 pub.dev
+  flutter_paper_flip: # 尚未发布到 pub.dev
+    git:
+      url: https://github.com/xcc3641/flutter_paper_flip.git
+      ref: main # 要可复现的构建就固定到某个 commit
 ```
 
 ## 用法
@@ -87,11 +89,12 @@ controller.animateTo(5);  // 跳多页，只播一次翻页动画
 controller.jumpTo(0);     // 无动画跳转
 controller.page;          // 已翻过的页数（ChangeNotifier）
 controller.invalidate(3); // 让第 3 页重新截图（不传参数＝全部）
+controller.lift;          // 纸页抬起程度 0–1（ValueListenable），可用来淡出书上方的工具栏
 ```
 
 ### 活页面
 
-页面 Widget 按页面尺寸布局，并且一直挂在树上。在视野里的页面可以交互，其余页面放在屏幕外。翻一页就会露出的相邻页在屏幕外继续跑动画，这样图片能加载完、入场动画能播完，翻页时贴图才是对的；更远的页面 ticker 暂停。页面重绘或滚动结束后，书会在页面安静 250 ms 后自动重截。如果页面变了却没有重绘，就调 `controller.invalidate(page)`。
+页面 Widget 按页面尺寸布局，并且一直挂在树上。在视野里的页面可以交互，其余页面放在屏幕外。前后两页以内的页面在屏幕外继续跑动画，这样图片能加载完、入场动画能播完，翻页时贴图才是对的；更远的页面 ticker 暂停。翻页途中页面内容变了不会打断翻页：视野里的纸会重新截图，翻页照常进行，所以页面上的动画在纸上也会继续动。页面重绘或滚动结束后，书会在页面安静 250 ms 后自动重截。如果页面变了却没有重绘，就调 `controller.invalidate(page)`。页面里不该跟着纸翻的部分（上滑提示、按钮）用 `PaperBookLiveOnly` 包起来，它就不会进截图。
 
 页面里可点的东西很多、只想靠拖动翻页时，设 `pressToTurn: false`。默认是 `true`：页面里没有 Widget 接的点击会翻页，按住不动会连续翻。
 
@@ -146,36 +149,37 @@ await PaperBook.warmUp(style: myStyle);
 
 ## 性能与内存
 
-Pixel 8 Pro（120 Hz），example 的 profile 包，20 页，每页逻辑尺寸 300 × 413：
+120 Hz 手机，profile 包：
 
-| | 单页 | 双页 |
-| --- | --- | --- |
-| 翻页时帧率 | ~110–120 fps | ~110–120 fps |
-| UI 线程 build p50 / p90 | 2.8 / 6.5 ms | 2.6 / 6.0 ms |
-| raster p50 / p90 | 1.9 / 9 ms | 1.9 / 9 ms |
-| GPU 内存（`GL mtrack`） | 270 MB | 240 MB |
-| 总 PSS | 566 MB | 535 MB |
+| | |
+| --- | --- |
+| 翻页时帧率 | 120 fps，连续快速正反翻也是（iPhone 13 Pro，全屏单页布局，`pixelRatio` 2） |
+| GPU 内存（`GL mtrack`） | 单页 270 MB，双页 240 MB（Pixel 8 Pro，example 的 20 页 300 × 413，较早版本） |
+| 总 PSS | 单页 566 MB，双页 535 MB（同一次测量） |
+
+帧率只算场景真正渲染出来的帧。显卡来不及时，flutter_scene 会把上一帧再贴一次，而 Flutter 的帧统计仍把它算作一帧，所以直接读 FPS 会偏高，要减去 `Scene.pacedFrameCount`。
 
 开销都在哪：
 
-- **页面贴图**：每页约占 `宽 × 高 × pixelRatio² × 4 × 1.33` 字节，300 × 413、pixelRatio 2 时约 3.5 MB。书存在期间全部常驻 GPU。
-- **3D 渲染目标**：和贴图用同一密度（`pixelRatio`，默认是设备像素比，最高 2），开 4× MSAA。`PaperBookStyle.renderScale` 可以再缩放。
-- **阴影贴图**：默认 1024²（`shadowMapResolution`）。
-- **每帧 CPU**：每张正在动的纸，变形约 1 ms。每堆只画最上面两张和正在动的纸。
+- **页面贴图**：每页约占 `宽 × 高 × pixelRatio² × 4` 字节，300 × 413、pixelRatio 2 时约 2 MB；双页布局带 mipmap，再多三分之一。书存在期间全部常驻 GPU。单页布局在 iOS 和 macOS 上截图直接当贴图用，不拷贝；其他平台要读回再上传。
+- **3D 渲染目标**：和贴图用同一密度（`pixelRatio`，默认是设备像素比，最高 2），开 4× MSAA。`PaperBookStyle.renderScale` 可以再缩放。每帧的工作量随 `pixelRatio²` 增长：iPhone 13 Pro 上 2 倍时翻页 120 fps，3 倍时只有 30–60 fps。
+- **阴影**：阴影贴图默认 1024²（`shadowMapResolution`），边缘用 `shadowFilter` 柔化。默认的算法很便宜。flutter_scene 自己的默认值 `rotatedPoisson` 在纸上看起来差不多，但在上面那次测量里只有约 93 fps。
+- **每帧 CPU**：每张正在动的纸，变形约 1 ms。只画正在动的纸和每堆最上面两张；页面是 Widget 时，第二张只在最上面那张被掀起时才画。
 
 想更省：减少页数或缩小页面、降低 `pixelRatio`、`renderScale` 设到 1 以下，或者 `shadows: false`。
 
 ## 限制
 
-- 纸在动的时候，页面是截图：页面里的动画在翻页期间暂停；3D 纸有光照，颜色比活页面略深一点（两者之间交叉淡入淡出）。
-- 页面安静 250 ms 才会截图，所以一直在动的页面，翻页时用的是开始翻页那一刻的截图。
+- 纸在动的时候，页面是截图。一直在变的页面会在翻页途中反复重截，所以动画在纸上是一格一格地动，不是每帧都动。3D 纸有光照，颜色比活页面略深一点（两者之间交叉淡入淡出）。
 - 单页布局用的是和双页一样的圆柱卷曲，还没做 paper.design 手机版那种圆锥卷曲。
-- 只在 Android（Pixel 8 Pro）上验过，iOS 还没跑。
+- 在 iOS（iPhone 13 Pro，0.1.3）和 Android（Pixel 8 Pro，更早的版本）上跑过。
 
 ## flutter_scene（0.25.1）踩坑
 
 - `SceneRenderMode.onDemand` 下，`onTick` 收到的 `deltaSeconds` 恒为 0，每次唤醒只渲染几帧，在 `onTick` 里调 `requestFrame` 也延长不了。本包自己计时，动画期间切到 `continuous`。
 - 方向光阴影可用，但深度 / 法线偏移小于约 0.02 时，近乎平的纸面会出现阴影粉刺。用默认的 0.02，静止叠放的纸之间没有阴影，只有在动的纸投影。
+- `DirectionalLight.shadowFilter` 默认是 `rotatedPoisson`，手机全屏时它一项就吃掉 120 Hz 一帧的大半预算。本包默认用 `bilinearPcf`。
+- 不透明网格按材质顺序画，不按前后。本包设了 `Node.renderOrder`，让近处的纸先画，后面的纸在着色前就被深度测试挡掉。
 - 纸面在 CPU 上变形，通过 `GeometryStorage.updatable` 上传。以后可以改用 `.fmat` 顶点着色器挪到 GPU。
 
 ## 示例
