@@ -354,6 +354,11 @@ class PaperBookController extends ChangeNotifier {
   bool isActive(int index) =>
       _animations.containsKey(index) || _gesture?.index == index;
 
+  /// Whether sheet [index] is off its pile: turning, held, or still on its
+  /// way to rest.
+  bool isRaised(int index) =>
+      isActive(index) || sheets[index].progress != (index < _page ? 1.0 : 0.0);
+
   void _setPage(int value) {
     if (value == _page) return;
     _page = value;

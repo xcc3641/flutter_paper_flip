@@ -659,6 +659,16 @@ void main() {
       expect(c.page, 1);
     });
 
+    test('isRaised follows a sheet from its pile and back', () {
+      final c = PaperBookController(sheetCount: 4);
+      expect(c.isRaised(0), isFalse);
+      c.turn(1);
+      expect(c.isRaised(0), isTrue);
+      expect(c.isRaised(1), isFalse);
+      for (var i = 0; i < 600 && c.tick(1 / 60); i++) {}
+      expect(c.isRaised(0), isFalse);
+    });
+
     test('invalidate reports the page, or null for all', () async {
       final c = PaperBookController(sheetCount: 3);
       final seen = <int?>[];

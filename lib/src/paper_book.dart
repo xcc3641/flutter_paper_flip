@@ -34,6 +34,7 @@ class PaperBookStyle {
     this.shadowStrength = 0.5,
     this.shadowSoftness = 0.25,
     this.shadowMapResolution = 1024,
+    this.shadowFilter = DirectionalShadowFilter.bilinearPcf,
     this.showThrough = 0.025,
     this.exposure = 1.0,
     this.renderScale = 1.0,
@@ -68,6 +69,13 @@ class PaperBookStyle {
   /// Shadow darkness (0..1) and penumbra softness.
   final double shadowStrength, shadowSoftness;
   final int shadowMapResolution;
+
+  /// How the shadow edge is softened. The default reads the shadow map a
+  /// few times per pixel. [DirectionalShadowFilter.rotatedPoisson], the
+  /// renderer's own default, looks much the same on paper but reads it many
+  /// more times: on an iPhone 13 Pro a turn then runs at about 93 fps
+  /// instead of 120.
+  final DirectionalShadowFilter shadowFilter;
 
   /// Strength of the mirrored ink seen through each sheet (spread only).
   final double showThrough;
@@ -172,9 +180,10 @@ class PaperBook extends StatefulWidget {
   final Rect? pageRect;
 
   /// Pixel density of the page snapshots and of the 3D render target;
-  /// defaults to the device pixel ratio capped at 2. Raise it for sharper
-  /// small text while turning, at the cost of GPU memory (both scale with
-  /// its square).
+  /// defaults to the device pixel ratio capped at 2. Raising it sharpens
+  /// small text while turning, but GPU memory and the work per frame both
+  /// grow with its square: at 3 an iPhone 13 Pro turns at 30 to 60 fps
+  /// instead of 120.
   final double? pixelRatio;
 
   final PaperBookStyle style;
@@ -259,6 +268,7 @@ void _lightScene(Scene scene, PaperBookStyle style) {
       shadowStrength: style.shadowStrength,
       shadowMaxDistance: 5,
       shadowMapResolution: style.shadowMapResolution,
+      shadowFilter: style.shadowFilter,
       shadowSoftness: style.shadowSoftness,
       shadowDepthBias: 0.02,
       shadowNormalBias: 0.02,
@@ -346,6 +356,7 @@ _SheetRender _newSheet(
     back,
     node,
     frontNode,
+    backNode,
     frontMaterial,
     backMaterial,
   );
@@ -391,12 +402,13 @@ class _SheetRender {
     this.back,
     this.node,
     this.frontNode,
+    this.backNode,
     this.frontMaterial,
     this.backMaterial,
   );
   final PaperGrid grid;
   final MeshGeometry front, back;
-  final Node node, frontNode;
+  final Node node, frontNode, backNode;
   final PhysicallyBasedMaterial frontMaterial, backMaterial;
   CurlParams? last;
   double lastZ = double.nan;
@@ -1029,16 +1041,32 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
         s.node.position = vm.Vector3(0, 0, pose.z);
       }
       // Sheets buried in a pile are hidden by the ones above: only the top
-      // two of each pile and moving sheets are drawn and throw shadows. A
-      // single-page book shows no left pile at all.
+      // two of each pile and moving sheets are drawn. A single-page book
+      // shows no left pile at all. Sheets that rest flat cover the one below
+      // exactly, so that one is drawn only while the top is off the pile,
+      // and only sheets off their pile throw shadows.
+      final depth = c.pileDepth(i);
+      final active = c.isActive(i);
+      final exact = c.flatAtRest;
       final visible =
-          c.isActive(i) || (c.pileDepth(i) < 2 && !(_single && i < c.page));
+          active ||
+          (!(_single && i < c.page) &&
+              (depth == 0 ||
+                  (depth == 1 &&
+                      (!exact || c.isRaised(i < c.page ? i + 1 : i - 1)))));
       if (s.node.visible != visible) s.node.visible = visible;
-      final mode = visible
+      final mode = visible && (!exact || c.isRaised(i))
           ? ShadowCastingMode.doubleSided
           : ShadowCastingMode.off;
       if (s.frontNode.shadowCastingMode != mode) {
         s.frontNode.shadowCastingMode = mode;
+      }
+      // Nearest first: the sheets behind then fail the depth test before
+      // they are shaded, which the renderer's own order does not ensure.
+      final order = (active ? -1.0 : 0.0) - pose.z;
+      if (s.frontNode.renderOrder != order) {
+        s.frontNode.renderOrder = order;
+        s.backNode.renderOrder = order;
       }
     }
   }

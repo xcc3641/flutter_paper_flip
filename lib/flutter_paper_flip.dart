@@ -2,7 +2,8 @@
 /// rendered in 3D with flutter_scene.
 library;
 
-export 'package:flutter_scene/scene.dart' show AntiAliasingMode;
+export 'package:flutter_scene/scene.dart'
+    show AntiAliasingMode, DirectionalShadowFilter;
 
 export 'src/book_camera.dart' show BookCamera;
 export 'src/page_textures.dart' show PaperBookLiveOnly;
