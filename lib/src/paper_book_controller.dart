@@ -250,6 +250,16 @@ class PaperBookController extends ChangeNotifier {
   /// In [PaperBookLayout.single], taps left of this book `x` go back.
   static const double backZone = 1 / 3;
 
+  /// In [PaperBookLayout.single], the progress a sheet turning back starts
+  /// from. Turned sheets lie left of the spine, off the view, so the first
+  /// part of the way back would show nothing: the sheet is picked up where
+  /// it comes into view instead.
+  static const double singleEntry = 0.5;
+
+  /// Speed (turns per second) a sheet enters with when a tap, a hold or
+  /// code turns it back in [PaperBookLayout.single].
+  static const double singleEntrySpeed = 1.4;
+
   /// Curl strength; 0 turns the sheet as a stiff board.
   double curl;
 
@@ -387,10 +397,20 @@ class PaperBookController extends ChangeNotifier {
     return true;
   }
 
+  /// Moves a sheet about to turn back in the single layout to where it
+  /// comes into view. Returns whether the sheet was moved.
+  bool _enter(SheetState sheet) {
+    if (!_single || sheet.progress <= singleEntry) return false;
+    sheet.progress = singleEntry;
+    sheet.direction = -1;
+    return true;
+  }
+
   /// Binds the press to sheet [index].
   void _grab(_Gesture g, int index, bool forward, Offset book) {
     final sheet = sheets[index];
     _animations.remove(index);
+    if (!forward) _enter(sheet);
     _curve(sheet, book);
     sheet.directionTarget = forward ? 1 : -1;
     g
@@ -536,7 +556,8 @@ class PaperBookController extends ChangeNotifier {
     _hover = null;
     sheet.directionTarget = forward ? 1 : -1;
     _curve(sheet, Offset(0.9, tilt));
-    _animate(index, forward ? 1.0 : 0.0);
+    final entered = !forward && _enter(sheet);
+    _animate(index, forward ? 1.0 : 0.0, entered ? -singleEntrySpeed : 0);
   }
 
   /// Goes to [page] with one turning animation however far it is: the

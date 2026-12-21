@@ -320,6 +320,57 @@ void main() {
       expect(c.page, 2);
     });
 
+    test('a drag back picks the sheet up where it comes into view', () {
+      final c = single(page: 2);
+      const start = Offset(300, 300);
+      c.pointerDown(1, start, const Offset(0.3, 0));
+      c.pointerMove(
+        1,
+        start + const Offset(30, 0),
+        const Offset(0.4, 0),
+        pixelsPerUnit: _ppu,
+      );
+      c.tick(1 / 60);
+      final progress = c.sheets[1].progress;
+      expect(progress, lessThan(PaperBookController.singleEntry));
+      expect(progress, greaterThan(0.3));
+      c.pointerUp(1, cancel: true);
+      settle(c);
+      expect(c.page, 2);
+      expect(c.sheets[1].progress, 1);
+    });
+
+    test('a short slow drag back falls back off the view', () {
+      final c = single(page: 2);
+      swipe(c, 0.3, 20);
+      expect(c.page, 2);
+      expect(c.sheets[1].progress, 1);
+    });
+
+    test('a turn back from code starts where the sheet comes into view', () {
+      final c = single(page: 2);
+      expect(c.turn(-1), isTrue);
+      c.tick(1 / 60);
+      expect(c.sheets[1].progress, lessThan(PaperBookController.singleEntry));
+      settle(c);
+      expect(c.page, 1);
+      expect(c.sheets[1].progress, 0);
+    });
+
+    test('a spread turns back all the way from the left pile', () {
+      final c = PaperBookController(sheetCount: 5, initialPage: 2);
+      const start = Offset(300, 300);
+      c.pointerDown(1, start, const Offset(-0.8, 0));
+      c.pointerMove(
+        1,
+        start + const Offset(30, 0),
+        const Offset(-0.7, 0),
+        pixelsPerUnit: _ppu,
+      );
+      c.tick(1 / 60);
+      expect(c.sheets[1].progress, greaterThan(0.9));
+    });
+
     test('holding the left third keeps turning back', () {
       final c = single(sheets: 10, page: 8);
       c.pointerDown(1, const Offset(300, 300), const Offset(0.1, 0));
