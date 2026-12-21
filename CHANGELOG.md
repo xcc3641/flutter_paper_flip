@@ -1,3 +1,33 @@
+## 0.1.3
+
+* A page that repaints while a sheet is turning no longer brings the live
+  pages back mid-turn (a flash with the lifted sheet still behind them).
+* In `PaperBookLayout.single` a sheet turning back starts where it comes into
+  view, so a drag, a tap or `animateTo` shows the previous page at once
+  rather than after the part of the turn that is off the view.
+* Pages up to two turns away keep their tickers running, so a page is loaded
+  before a quick second turn shows it.
+* `PaperBookController.lift` reports how far the turning sheet stands off the
+  page, for fading a toolbar the sheet passes over.
+* `PaperBookLiveOnly` keeps a part of a page (a scroll cue, say) out of the
+  snapshot the page turns with.
+* Pages in view are captured again during a turn as they change, so an
+  animation keeps moving on the paper and an image that finishes loading
+  under a turning sheet shows up at once.
+* Page snapshots in the single layout skip the mipmap chain, and on iOS and
+  macOS become textures without a copy: a book is ready sooner and a turn
+  never waits for a snapshot.
+* Turning holds 120 fps on an iPhone 13 Pro, quick back-and-forth flicks
+  included (about 93 before): the shadow uses a cheaper filter that looks
+  much the same on paper, sheets are drawn nearest first, and a live page
+  lying flat hides the sheet under it and throws no shadow.
+* `PaperBookStyle.shadowFilter` picks the shadow filter. It defaults to
+  `DirectionalShadowFilter.bilinearPcf`; pass `rotatedPoisson` for the
+  kernel earlier versions used.
+* The scene no longer applies a tone curve, which rolled off the paper's
+  whites: a sheet now keeps the colours of the live page it stands in for.
+  Tune `PaperBookStyle.exposure` if a flat sheet looks brighter than its page.
+
 ## 0.1.2
 
 * `PaperBook.warmUp` compiles a book's shaders ahead of time, so its first

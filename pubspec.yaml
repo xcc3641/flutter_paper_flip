@@ -1,6 +1,6 @@
 name: flutter_paper_flip
 description: Soft, curling paper page turns in single-page or two-page layouts, rendered in 3D with flutter_scene (Flutter GPU), with realtime lighting and shadows.
-version: 0.1.2
+version: 0.1.3
 homepage: https://github.com/xcc3641/flutter_paper_flip
 repository: https://github.com/xcc3641/flutter_paper_flip
 issue_tracker: https://github.com/xcc3641/flutter_paper_flip/issues
