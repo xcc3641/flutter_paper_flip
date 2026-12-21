@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' hide RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_gpu/gpu.dart' as fg;
+import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart' hide Animation;
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -278,7 +281,7 @@ void _lightScene(Scene scene, PaperBookStyle style) {
 
 PhysicallyBasedMaterial _paperMaterial(
   PaperBookStyle style,
-  Texture2D texture,
+  TextureSource texture,
 ) {
   final material = PhysicallyBasedMaterial(baseColorTexture: texture)
     ..metallicFactor = style.paperMetallic
@@ -298,7 +301,7 @@ PhysicallyBasedMaterial _paperMaterial(
 _SheetRender _newSheet(
   PaperBookStyle style,
   int i,
-  (Texture2D, Texture2D) textures, {
+  (TextureSource, TextureSource) textures, {
   required int segmentsX,
   required int segmentsY,
   required double aspect,
@@ -414,7 +417,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   double _flatOffsetX = 0;
   bool _lit = false;
   final List<_SheetRender> _sheets = [];
-  List<(Texture2D, Texture2D)?> _textures = [];
+  List<(TextureSource, TextureSource)?> _textures = [];
   Texture2D? _blankBack;
   bool _ready = false;
   Object? _error;
@@ -759,14 +762,22 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
   }
 
   /// Textures for a sheet from its printed sides; disposes the images.
-  Future<(Texture2D, Texture2D)> _sheetTextures(
+  Future<(TextureSource, TextureSource)> _sheetTextures(
     ui.Image front,
     ui.Image? back,
   ) async {
     final style = widget.style;
     final opaque = !style._rounded;
     if (_single) {
-      final texture = await Texture2D.fromImage(front, opaque: opaque);
+      // No mip chain: building one takes several frames' worth of time,
+      // and a page is drawn about as large as its snapshot.
+      final texture =
+          _wrap(front) ??
+          await Texture2D.fromImage(
+            front,
+            opaque: opaque,
+            sampling: TextureSampling.data,
+          );
       front.dispose();
       return (texture, _blankBack ??= await _paperBack());
     }
@@ -795,6 +806,30 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     return textures;
   }
 
+  /// [image]'s own GPU texture as a page texture, with no copy, or null
+  /// where that is not known to be safe.
+  ///
+  /// flutter_scene wraps images itself only on engines that report compute
+  /// support (Flutter 3.52), its way to rule out OpenGL ES, where a wrapped
+  /// image leaks. Apple platforms draw with Metal alone, so the same engine
+  /// call is safe there on older engines too. The texture is premultiplied:
+  /// it agrees with a read back one wherever the page is opaque, and a
+  /// rounded corner's edge is cut by the alpha mask either way.
+  static TextureSource? _wrap(ui.Image image) {
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return null;
+    }
+    try {
+      return GpuTextureSource(
+        gpu.adoptBackendTexture(fg.Texture.fromImage(fg.gpuContext, image)),
+        sampler: TextureSampling.data.toSamplerOptions(),
+      );
+    } on Exception {
+      return null;
+    }
+  }
+
   /// The shared blank back of single-layout sheets: flat colour, so a small
   /// texture does.
   Future<Texture2D> _paperBack() async {
@@ -813,7 +848,7 @@ class _PaperBookState extends State<PaperBook> with TickerProviderStateMixin {
     return texture;
   }
 
-  void _setTextures(int sheet, (Texture2D, Texture2D) textures) {
+  void _setTextures(int sheet, (TextureSource, TextureSource) textures) {
     _textures[sheet] = textures;
     if (sheet < _sheets.length) {
       _sheets[sheet].frontMaterial.baseColorTexture = textures.$1;
