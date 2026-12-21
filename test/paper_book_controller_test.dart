@@ -320,6 +320,29 @@ void main() {
       expect(c.page, 2);
     });
 
+    test('lift follows the turning sheet and ends at zero', () {
+      final c = single(page: 2);
+      expect(c.lift.value, 0);
+      const start = Offset(300, 300);
+      c.pointerDown(1, start, const Offset(0.8, 0));
+      var peak = 0.0;
+      for (var i = 1; i <= 30; i++) {
+        c.pointerMove(
+          1,
+          start + Offset(-6.0 * i, 0),
+          Offset(0.8 - 0.02 * i, 0),
+          pixelsPerUnit: _ppu,
+        );
+        c.tick(1 / 60);
+        peak = math.max(peak, c.lift.value);
+      }
+      expect(peak, greaterThan(0.5));
+      c.pointerUp(1);
+      settle(c);
+      expect(c.page, 3);
+      expect(c.lift.value, 0);
+    });
+
     test('a drag back picks the sheet up where it comes into view', () {
       final c = single(page: 2);
       const start = Offset(300, 300);

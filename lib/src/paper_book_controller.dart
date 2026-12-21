@@ -295,6 +295,13 @@ class PaperBookController extends ChangeNotifier {
     return true;
   }
 
+  /// How far the most lifted sheet stands off the page: 0 while every sheet
+  /// lies flat, 1 when one stands upright mid-turn. It follows the sheets
+  /// with a short lag, so it never jumps. Use it to fade whatever a turning
+  /// sheet passes over, such as a toolbar above the book.
+  ValueListenable<double> get lift => _lift;
+  final ValueNotifier<double> _lift = ValueNotifier(0);
+
   /// Whether anything still moves; when false the view may stop rendering.
   bool get isSettled => _settled;
   bool _settled = false;
@@ -336,6 +343,7 @@ class PaperBookController extends ChangeNotifier {
   @override
   void dispose() {
     _invalidations.close();
+    _lift.dispose();
     super.dispose();
   }
 
@@ -598,6 +606,7 @@ class PaperBookController extends ChangeNotifier {
       s.angle = s.angleTarget = 0;
     }
     offsetX = _targetOffsetX;
+    _lift.value = 0;
     _settled = false;
     notifyListeners();
   }
@@ -661,8 +670,10 @@ class PaperBookController extends ChangeNotifier {
       sheet.progress = next;
     }
 
+    var raised = 0.0;
     for (var i = 0; i < sheetCount; i++) {
       final s = sheets[i];
+      raised = math.max(raised, math.sin(s.progress * math.pi));
       if (!_animations.containsKey(i) && _gesture?.index != i) {
         var rest = i < _page ? 1.0 : 0.0;
         if (i == _hover) rest += (i < _page ? -1 : 1) * 0.025;
@@ -700,6 +711,12 @@ class PaperBookController extends ChangeNotifier {
       moving = true;
     } else {
       offsetX = targetX;
+    }
+    if ((_lift.value - raised).abs() > 0.002) {
+      _lift.value = damp(_lift.value, raised, dt, 0.06);
+      moving = true;
+    } else {
+      _lift.value = raised < 0.002 ? 0 : raised;
     }
     _settled = !moving;
     return moving;
