@@ -240,6 +240,9 @@ Scene? _newScene() {
 /// Lights [scene] for [style], with a floor when the background is opaque.
 void _lightScene(Scene scene, PaperBookStyle style) {
   scene
+    // The sheets carry what the pages look like on screen already: any tone
+    // curve would shift them away from the live pages they stand in for.
+    ..toneMapping = ToneMappingMode.linear
     ..exposure = style.exposure
     ..renderScale = style.renderScale
     ..antiAliasingMode = Scene.isAntiAliasingModeSupported(style.antiAliasing)
