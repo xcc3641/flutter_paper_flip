@@ -50,12 +50,8 @@ Where Flutter GPU cannot start (the flag is missing, Impeller is off, or in widg
 
 ## Install
 
-```yaml
-dependencies:
-  flutter_paper_flip: # not on pub.dev yet
-    git:
-      url: https://github.com/xcc3641/flutter_paper_flip.git
-      ref: main # pin a commit hash for reproducible builds
+```sh
+flutter pub add flutter_paper_flip
 ```
 
 ## Usage

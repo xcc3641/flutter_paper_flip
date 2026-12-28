@@ -49,12 +49,8 @@ Flutter GPU 起不来的环境（没加开关、Impeller 关闭、widget 测试�
 
 ## 安装
 
-```yaml
-dependencies:
-  flutter_paper_flip: # 尚未发布到 pub.dev
-    git:
-      url: https://github.com/xcc3641/flutter_paper_flip.git
-      ref: main # 要可复现的构建就固定到某个 commit
+```sh
+flutter pub add flutter_paper_flip
 ```
 
 ## 用法
