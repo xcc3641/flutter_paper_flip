@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.4
 
 * `PaperBookController` takes `minPage` and `maxPage`: a spread that must
   stay open (no cover to close on) sets them, and drags, taps, holds,
