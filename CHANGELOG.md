@@ -1,3 +1,9 @@
+## Unreleased
+
+* `PaperBookController` takes `minPage` and `maxPage`: a spread that must
+  stay open (no cover to close on) sets them, and drags, taps, holds,
+  `turn`, `animateTo` and `jumpTo` all stop there.
+
 ## 0.1.3
 
 * A page that repaints while a sheet is turning no longer brings the live

@@ -596,6 +596,45 @@ void main() {
     });
   });
 
+  group('page range', () {
+    test('a spread kept open turns neither onto its front nor its back', () {
+      final c = PaperBookController(
+        sheetCount: 4,
+        initialPage: 0,
+        minPage: 1,
+        maxPage: 3,
+      );
+      expect(c.page, 1);
+      expect(c.offsetX, 0);
+      expect(c.pointerDown(1, Offset.zero, const Offset(-0.5, 0)), isFalse);
+      expect(c.turn(-1), isFalse);
+      expect(c.turn(1), isTrue);
+      expect(c.turn(1), isTrue);
+      settle(c);
+      expect(c.page, 3);
+      expect(c.pointerDown(1, Offset.zero, const Offset(0.5, 0)), isFalse);
+      expect(c.turn(1), isFalse);
+      expect(c.offsetX, 0);
+    });
+
+    test('animateTo and jumpTo stay inside the range', () {
+      final c = PaperBookController(
+        sheetCount: 4,
+        initialPage: 2,
+        minPage: 1,
+        maxPage: 3,
+      );
+      c.jumpTo(0);
+      expect(c.page, 1);
+      c.jumpTo(4);
+      expect(c.page, 3);
+      expect(c.animateTo(0), isTrue);
+      expect(c.page, 1);
+      settle(c);
+      expect(c.animateTo(0), isFalse);
+    });
+  });
+
   group('live page support', () {
     test('contains covers the page area with a small margin', () {
       final spread = PaperBookController(sheetCount: 3, initialPage: 1);

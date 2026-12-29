@@ -171,6 +171,8 @@ class PaperBookController extends ChangeNotifier {
     required this.sheetCount,
     int initialPage = 0,
     this.layout = PaperBookLayout.spread,
+    int minPage = 0,
+    int? maxPage,
     this.pageAspect = kPageAspect,
     this.curl = 0.83,
     this.speed = 1,
@@ -178,8 +180,21 @@ class PaperBookController extends ChangeNotifier {
     this.onForwardBlocked,
   }) : assert(sheetCount > 0),
        assert(pageAspect > 0),
-       _page = initialPage.clamp(0, _maxPage(sheetCount, layout)),
-       _initialPage = initialPage.clamp(0, _maxPage(sheetCount, layout)) {
+       assert(minPage >= 0 && minPage <= _maxPage(sheetCount, layout)),
+       assert(
+         maxPage == null ||
+             (maxPage >= minPage && maxPage <= _maxPage(sheetCount, layout)),
+       ),
+       minPage = minPage,
+       maxPage = maxPage ?? _maxPage(sheetCount, layout),
+       _page = initialPage.clamp(
+         minPage,
+         maxPage ?? _maxPage(sheetCount, layout),
+       ),
+       _initialPage = initialPage.clamp(
+         minPage,
+         maxPage ?? _maxPage(sheetCount, layout),
+       ) {
     sheets = List.generate(
       sheetCount,
       (i) => SheetState(i < _page ? 1.0 : 0.0),
@@ -243,9 +258,14 @@ class PaperBookController extends ChangeNotifier {
   static int _maxPage(int sheetCount, PaperBookLayout layout) =>
       layout == PaperBookLayout.single ? sheetCount - 1 : sheetCount;
 
-  /// Largest [page]. A single page book keeps its last page in view, so it
-  /// stops one sheet short; a spread can close on its back cover.
-  int get maxPage => _maxPage(sheetCount, layout);
+  /// Smallest [page] the book turns back to. 0 unless set; a spread that
+  /// must never close on its front cover sets 1.
+  final int minPage;
+
+  /// Largest [page]. Unless set, a single page book keeps its last page in
+  /// view, so it stops one sheet short, and a spread can close on its back
+  /// cover; a spread that must stay open sets one less than [sheetCount].
+  final int maxPage;
 
   /// In [PaperBookLayout.single], taps left of this book `x` go back.
   static const double backZone = 1 / 3;
@@ -401,7 +421,7 @@ class PaperBookController extends ChangeNotifier {
     if (!_single) {
       // Spread: the side pressed picks the sheet right away.
       final index = forward ? _page : _page - 1;
-      if (index < 0 || index >= maxPage) return false;
+      if (index < minPage || index >= maxPage) return false;
       _grab(g, index, forward, book);
     }
     _hover = null;
@@ -452,7 +472,7 @@ class PaperBookController extends ChangeNotifier {
       if (!g.moved || delta.dx.abs() < tapSlop) return;
       final forward = delta.dx < 0;
       final index = forward ? _page : _page - 1;
-      if (index < 0 || index >= maxPage) return;
+      if (index < minPage || index >= maxPage) return;
       _grab(g, index, forward, book);
     }
     // Dragging a full sheet width (with a little slack) turns it once; a
@@ -533,7 +553,7 @@ class PaperBookController extends ChangeNotifier {
     final inside = book.dx.abs() < 1.04 && book.dy.abs() < halfHeight + 0.02;
     final next =
         inside &&
-            index >= 0 &&
+            index >= minPage &&
             index < maxPage &&
             !_animations.containsKey(index)
         ? index
@@ -551,7 +571,7 @@ class PaperBookController extends ChangeNotifier {
     if (_gesture != null && !holding) return false;
     final forward = direction > 0;
     final index = forward ? _page : _page - 1;
-    if (index < 0 || index >= maxPage) return false;
+    if (index < minPage || index >= maxPage) return false;
     final held = _gesture;
     _startTurn(
       index,
@@ -577,7 +597,7 @@ class PaperBookController extends ChangeNotifier {
   /// sheets in between move without animating. Returns false when already
   /// there or while a pointer is down. Not gated by [canTurnForward].
   bool animateTo(int page) {
-    final target = page.clamp(0, maxPage);
+    final target = page.clamp(minPage, maxPage);
     if (target == _page || _gesture != null) return false;
     final forward = target > _page;
     // Forward: the current sheet turns away and the skipped ones are already
@@ -603,7 +623,7 @@ class PaperBookController extends ChangeNotifier {
     _gesture = null;
     _hover = null;
     _animations.clear();
-    _page = page.clamp(0, maxPage);
+    _page = page.clamp(minPage, maxPage);
     for (var i = 0; i < sheetCount; i++) {
       final s = sheets[i];
       s.progress = i < _page ? 1 : 0;
@@ -641,7 +661,7 @@ class PaperBookController extends ChangeNotifier {
       return;
     }
     _turn(g.forward ? 1 : -1, holding: true);
-    final more = g.forward ? _page < maxPage : _page > 0;
+    final more = g.forward ? _page < maxPage : _page > minPage;
     g.holdCountdown = more ? math.max(0.115, 0.24 / speed) : double.infinity;
   }
 
